@@ -1,4 +1,4 @@
-"""S3 y DynamoDB simulados en memoria (moto). Debe importarse ANTES que `datos`."""
+"""S3 y DynamoDB simulados en memoria (moto). Debe importarse ANTES que `servicios`."""
 import os
 import sys
 from pathlib import Path
@@ -27,11 +27,11 @@ def iniciar(puerto_s3=9000, host="127.0.0.1", direccion="localhost"):
     os.environ["AWS_ENDPOINT_URL"] = f"http://{direccion}:{puerto_s3}"
 
     sys.path.insert(0, str(RAIZ / "src"))
-    import datos
+    from servicios import almacen, repositorio
 
-    datos.s3.create_bucket(Bucket=datos.BUCKET)
-    datos.s3.put_bucket_cors(
-        Bucket=datos.BUCKET,
+    almacen.s3.create_bucket(Bucket=almacen.BUCKET)
+    almacen.s3.put_bucket_cors(
+        Bucket=almacen.BUCKET,
         CORSConfiguration={
             "CORSRules": [
                 {
@@ -43,8 +43,8 @@ def iniciar(puerto_s3=9000, host="127.0.0.1", direccion="localhost"):
             ]
         },
     )
-    datos.tabla.meta.client.create_table(
-        TableName=datos.TABLA,
+    repositorio.tabla.meta.client.create_table(
+        TableName=repositorio.TABLA,
         BillingMode="PAY_PER_REQUEST",
         KeySchema=[
             {"AttributeName": "pk", "KeyType": "HASH"},

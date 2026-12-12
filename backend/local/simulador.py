@@ -1,6 +1,6 @@
-"""Reemplaza Transcribe y Bedrock: recorre los estados y guarda hechos inventados.
+"""Reemplaza Transcribe y Bedrock: recorre los estados y guarda hechos y turnos inventados.
 
-Los hechos NO salen del video subido. Son relleno para probar la API y la pantalla.
+Nada de eso sale del video subido. Es relleno para probar la API y la pantalla.
 """
 import os
 import subprocess
@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 
-import datos
+from servicios import almacen, repositorio
 
 PAUSA_SEG = float(os.environ.get("PAUSA_SEG", "6"))
 HABLANTES = [
@@ -46,9 +46,22 @@ def hechos_inventados(duracion_seg):
     return hechos
 
 
+def turnos_inventados(hechos):
+    """Un turno por hecho: su cita, dicha en el mismo momento por el mismo hablante."""
+    return [
+        {
+            "inicio_seg": h["inicio_seg"],
+            "fin_seg": h["fin_seg"],
+            "hablante_id": h["hablante_id"],
+            "texto": f"[Simulado] {h['cita']}",
+        }
+        for h in hechos
+    ]
+
+
 def duracion_video(clave):
     with tempfile.NamedTemporaryFile() as archivo:
-        datos.s3.download_fileobj(datos.BUCKET, clave, archivo)
+        almacen.descargar(clave, archivo)
         archivo.flush()
         r = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
@@ -67,20 +80,22 @@ def duracion_video(clave):
 
 def recorrer(audiencia_id, pausa=None):
     pausa = PAUSA_SEG if pausa is None else pausa
-    meta = datos.leer_meta(audiencia_id)
+    meta = repositorio.leer_meta(audiencia_id)
     try:
         time.sleep(pausa)
         duracion = duracion_video(meta["video_key"])
-        datos.cambiar_estado(meta, "extrayendo", duracion_seg=duracion, hablantes=HABLANTES)
+        repositorio.cambiar_estado(meta, "extrayendo", duracion_seg=duracion, hablantes=HABLANTES)
         time.sleep(pausa)
-        datos.guardar_hechos(audiencia_id, hechos_inventados(duracion))
-        datos.cambiar_estado(meta, "indexando")
+        hechos = hechos_inventados(duracion)
+        almacen.guardar_turnos(audiencia_id, turnos_inventados(hechos))
+        repositorio.guardar_hechos(audiencia_id, hechos)
+        repositorio.cambiar_estado(meta, "indexando")
         time.sleep(pausa)
-        datos.cambiar_estado(meta, "lista")
+        repositorio.cambiar_estado(meta, "lista")
     except Exception as e:
         print(f"ERROR al simular {audiencia_id}: {e!r}")
         mensaje = str(e) if isinstance(e, ValueError) else "Falló el procesamiento"
-        datos.cambiar_estado(meta, "error", mensaje_error=mensaje)
+        repositorio.cambiar_estado(meta, "error", mensaje_error=mensaje)
 
 
 def lanzar(audiencia_id):

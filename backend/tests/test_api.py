@@ -9,9 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "local"))
 import entorno
 
 entorno.iniciar(puerto_s3=0)
-import api
-import datos
 import simulador
+from entradas import api
+from servicios import almacen, repositorio
 
 
 def llamar(metodo, ruta, cuerpo=None):
@@ -66,8 +66,9 @@ def test_flujo_completo(solicitud, lanzados, monkeypatch):
     assert llamar("POST", ruta + "/procesar") == (202, esperado)
     assert lanzados == [creada["audiencia_id"]]
 
-    http, error = llamar("GET", ruta + "/hechos")
-    assert (http, error["error"]["codigo"]) == (409, "NO_LISTA")
+    for recurso in ("/hechos", "/turnos"):
+        http, error = llamar("GET", ruta + recurso)
+        assert (http, error["error"]["codigo"]) == (409, "NO_LISTA")
     assert llamar("GET", ruta)[1]["totales"] is None
 
     monkeypatch.setattr(simulador, "duracion_video", lambda clave: 2062)
@@ -89,6 +90,13 @@ def test_flujo_completo(solicitud, lanzados, monkeypatch):
     }
     tiempos = [h["inicio_seg"] for h in hechos]
     assert tiempos == sorted(tiempos) and all(type(t) is int for t in tiempos)
+
+    # Los turnos simulados coinciden con los hechos.
+    http, r = llamar("GET", ruta + "/turnos")
+    assert (http, set(r)) == (200, {"turnos"})
+    comunes = ("inicio_seg", "fin_seg", "hablante_id")
+    assert [[t[c] for c in comunes] for t in r["turnos"]] == [[h[c] for c in comunes] for h in hechos]
+    assert all(t["texto"].startswith("[Simulado] ") for t in r["turnos"])
 
     # META y LISTA cuentan lo mismo.
     filas = llamar("GET", "/audiencias")[1]["audiencias"]
@@ -116,7 +124,7 @@ def test_solicitud_invalida(solicitud, cambio):
 
 
 def test_no_encontrada():
-    for ruta in ("/audiencias/nada", "/audiencias/nada/hechos", "/otra"):
+    for ruta in ("/audiencias/nada", "/audiencias/nada/hechos", "/audiencias/nada/turnos", "/otra"):
         http, r = llamar("GET", ruta)
         assert (http, r["error"]["codigo"]) == (404, "NO_ENCONTRADA")
 
@@ -130,3 +138,29 @@ def test_archivo_que_no_es_video(solicitud, lanzados):
     detalle = llamar("GET", ruta)[1]
     assert detalle["estado"] == "error"
     assert "no es un video" in detalle["mensaje_error"]
+
+
+@pytest.fixture
+def ruta_lista(solicitud):
+    """Audiencia en estado `lista`, sin hechos ni turnos guardados."""
+    audiencia_id = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
+    repositorio.cambiar_estado(repositorio.leer_meta(audiencia_id), "lista")
+    return f"/audiencias/{audiencia_id}"
+
+
+def test_turnos_forma_y_orden(ruta_lista):
+    primero = {"inicio_seg": 3, "fin_seg": 9, "hablante_id": None, "texto": "Sí, señor."}
+    segundo = {"inicio_seg": 312, "fin_seg": 326, "hablante_id": "spk_1", "texto": "yo fui"}
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    almacen.guardar_turnos(audiencia_id, [{**segundo, "interno": 1}, primero])
+    assert llamar("GET", ruta_lista + "/turnos") == (200, {"turnos": [primero, segundo]})
+
+
+def test_lista_sin_archivo_de_turnos(ruta_lista):
+    assert llamar("GET", ruta_lista + "/turnos") == (200, {"turnos": []})
+
+
+def test_otros_errores_de_s3_no_se_ocultan(ruta_lista, monkeypatch):
+    monkeypatch.setattr(almacen, "BUCKET", "no-existe")
+    http, r = llamar("GET", ruta_lista + "/turnos")
+    assert (http, r["error"]["codigo"]) == (500, "ERROR_INTERNO")

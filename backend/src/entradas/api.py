@@ -1,4 +1,4 @@
-"""Lambda `api`: rutas 1 a 5 de CONTRATO_API.md."""
+"""Lambda `api`: rutas 1 a 5 y 9 de CONTRATO_API.md."""
 import base64
 import json
 import re
@@ -6,19 +6,14 @@ import secrets
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from botocore.exceptions import ClientError
-
-import datos
+from logica.validaciones import SolicitudInvalida, validar_audiencia
+from servicios import almacen, repositorio
 
 
 class ErrorApi(Exception):
     def __init__(self, http, codigo, mensaje):
         super().__init__(mensaje)
         self.http, self.codigo, self.mensaje = http, codigo, mensaje
-
-
-def invalida(mensaje):
-    return ErrorApi(400, "SOLICITUD_INVALIDA", mensaje)
 
 
 # --- Ayudas ---------------------------------------------------------------
@@ -32,6 +27,10 @@ def responder(http, cuerpo):
     }
 
 
+def responder_error(http, codigo, mensaje):
+    return responder(http, {"error": {"codigo": codigo, "mensaje": mensaje}})
+
+
 def _a_json(valor):
     if isinstance(valor, Decimal):
         return int(valor)
@@ -43,42 +42,26 @@ def leer_cuerpo(evento):
     try:
         if evento.get("isBase64Encoded"):
             texto = base64.b64decode(texto).decode("utf-8")
-        cuerpo = json.loads(texto)
+        return json.loads(texto)
     except ValueError:
-        raise invalida("El cuerpo no es JSON válido")
-    if not isinstance(cuerpo, dict):
-        raise invalida("El cuerpo debe ser un objeto JSON")
-    return cuerpo
-
-
-def texto_obligatorio(objeto, campo, donde):
-    valor = objeto.get(campo) if isinstance(objeto, dict) else None
-    if not isinstance(valor, str) or not valor.strip():
-        raise invalida(f"Falta {donde}")
-    return valor.strip()
-
-
-def nombre_archivo(objeto, donde):
-    nombre = texto_obligatorio(objeto, "nombre", donde)
-    if len(nombre) > 200 or re.search(r"[/\\\x00-\x1f]", nombre):
-        raise invalida(f"{donde} no es un nombre de archivo válido")
-    return nombre
+        raise SolicitudInvalida("El cuerpo no es JSON válido")
 
 
 def buscar(audiencia_id):
-    meta = datos.leer_meta(audiencia_id)
+    meta = repositorio.leer_meta(audiencia_id)
     if not meta:
         raise ErrorApi(404, "NO_ENCONTRADA", "La audiencia no existe")
     return meta
 
 
-def enlace_subida(clave, tipo):
+def exigir_lista(audiencia_id):
+    if buscar(audiencia_id)["estado"] != "lista":
+        raise ErrorApi(409, "NO_LISTA", "La audiencia todavía no está lista")
+
+
+def datos_subida(clave, tipo):
     return {
-        "url": datos.s3.generate_presigned_url(
-            "put_object",
-            Params={"Bucket": datos.BUCKET, "Key": clave, "ContentType": tipo},
-            ExpiresIn=datos.VENCE_SEG,
-        ),
+        "url": almacen.enlace_subida(clave, tipo),
         "metodo": "PUT",
         "encabezados": {"Content-Type": tipo},
     }
@@ -92,38 +75,21 @@ def lanzar_proceso(audiencia_id):
 
 
 def crear(evento):
-    cuerpo = leer_cuerpo(evento)
-    titulo = texto_obligatorio(cuerpo, "titulo", "titulo")
-    video = cuerpo.get("video")
-    nombre_video = nombre_archivo(video, "video.nombre")
-    tipo_video = texto_obligatorio(video, "tipo", "video.tipo")
-    if not tipo_video.startswith("video/"):
-        raise invalida("video.tipo debe empezar por video/")
-
-    documentos = cuerpo.get("documentos", [])
-    if not isinstance(documentos, list):
-        raise invalida("documentos debe ser una lista")
-    nombres = [nombre_archivo(d, "documentos[].nombre") for d in documentos]
-    if len(set(nombres)) != len(nombres):
-        raise invalida("Hay documentos con el mismo nombre")
-
-    desfase = cuerpo.get("desfase_seg", 0)
-    if type(desfase) is not int or desfase < 0:
-        raise invalida("desfase_seg debe ser un entero mayor o igual a 0")
-
+    solicitud = validar_audiencia(leer_cuerpo(evento))
+    video, documentos = solicitud["video"], solicitud["documentos"]
     audiencia_id = "aud_" + secrets.token_hex(5)
-    video_key = f"videos/{audiencia_id}/{nombre_video}"
-    datos.crear_audiencia(
+    video_key = f"videos/{audiencia_id}/{video['nombre']}"
+    repositorio.crear_audiencia(
         {
             "audiencia_id": audiencia_id,
-            "titulo": titulo,
+            "titulo": solicitud["titulo"],
             "estado": "creada",
             "mensaje_error": None,
             "creada_en": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "duracion_seg": None,
-            "desfase_seg": desfase,
+            "desfase_seg": solicitud["desfase_seg"],
             "video_key": video_key,
-            "documentos": [{"nombre": n} for n in nombres],
+            "documentos": documentos,
             "hablantes": None,
         }
     )
@@ -131,13 +97,15 @@ def crear(evento):
         201,
         {
             "audiencia_id": audiencia_id,
-            "subida_video": enlace_subida(video_key, tipo_video),
+            "subida_video": datos_subida(video_key, video["tipo"]),
             "subida_documentos": [
                 {
-                    "nombre": n,
-                    **enlace_subida(f"documentos/{audiencia_id}/{n}", "application/pdf"),
+                    **d,
+                    **datos_subida(
+                        f"documentos/{audiencia_id}/{d['nombre']}", "application/pdf"
+                    ),
                 }
-                for n in nombres
+                for d in documentos
             ],
         },
     )
@@ -147,14 +115,10 @@ def procesar(evento, audiencia_id):
     meta = buscar(audiencia_id)
     estado = meta["estado"]
     if estado == "creada":
-        try:
-            datos.s3.head_object(Bucket=datos.BUCKET, Key=meta["video_key"])
-        except ClientError as e:
-            if e.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
-                raise invalida("El video todavía no se ha subido")
-            raise
+        if not almacen.existe(meta["video_key"]):
+            raise SolicitudInvalida("El video todavía no se ha subido")
         # `desde` evita lanzar dos veces el proceso si llegan dos llamadas.
-        if datos.cambiar_estado(meta, "transcribiendo", desde="creada"):
+        if repositorio.cambiar_estado(meta, "transcribiendo", desde="creada"):
             lanzar_proceso(audiencia_id)
             estado = "transcribiendo"
         else:
@@ -164,7 +128,7 @@ def procesar(evento, audiencia_id):
 
 def listar(evento):
     campos = ("audiencia_id", "titulo", "estado", "creada_en")
-    filas = datos.consultar("LISTA", descendente=True)
+    filas = repositorio.listar_audiencias()
     return responder(200, {"audiencias": [{c: f[c] for c in campos} for f in filas]})
 
 
@@ -172,11 +136,7 @@ def detalle(evento, audiencia_id):
     meta = buscar(audiencia_id)
     totales = None
     if meta["estado"] == "lista":
-        pk = f"AUD#{audiencia_id}"
-        totales = {
-            "hechos": len(datos.consultar(pk, "HECHO#")),
-            "diferencias": len(datos.consultar(pk, "DIF#")),
-        }
+        totales = repositorio.contar_totales(audiencia_id)
     campos = (
         "audiencia_id", "titulo", "estado", "mensaje_error", "creada_en",
         "duracion_seg", "desfase_seg", "hablantes", "documentos",
@@ -185,24 +145,26 @@ def detalle(evento, audiencia_id):
         200,
         {
             **{c: meta[c] for c in campos},
-            "video_url": datos.s3.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": datos.BUCKET, "Key": meta["video_key"]},
-                ExpiresIn=datos.VENCE_SEG,
-            ),
+            "video_url": almacen.enlace_lectura(meta["video_key"]),
             "totales": totales,
         },
     )
 
 
 def hechos(evento, audiencia_id):
-    if buscar(audiencia_id)["estado"] != "lista":
-        raise ErrorApi(409, "NO_LISTA", "La audiencia todavía no está lista")
+    exigir_lista(audiencia_id)
     campos = (
         "hecho_id", "inicio_seg", "fin_seg", "hablante_id", "tipo", "texto", "cita",
     )
-    filas = datos.consultar(f"AUD#{audiencia_id}", "HECHO#")
+    filas = repositorio.leer_hechos(audiencia_id)
     return responder(200, {"hechos": [{c: f[c] for c in campos} for f in filas]})
+
+
+def turnos(evento, audiencia_id):
+    exigir_lista(audiencia_id)
+    campos = ("inicio_seg", "fin_seg", "hablante_id", "texto")
+    filas = almacen.leer_turnos(audiencia_id)
+    return responder(200, {"turnos": [{c: f[c] for c in campos} for f in filas]})
 
 
 RUTAS = [
@@ -211,6 +173,7 @@ RUTAS = [
     ("POST", r"/audiencias/([^/]+)/procesar", procesar),
     ("GET", r"/audiencias/([^/]+)", detalle),
     ("GET", r"/audiencias/([^/]+)/hechos", hechos),
+    ("GET", r"/audiencias/([^/]+)/turnos", turnos),
 ]
 
 
@@ -223,10 +186,10 @@ def handler(evento, contexto=None):
             if m == metodo and coincide:
                 return funcion(evento, *coincide.groups())
         raise ErrorApi(404, "NO_ENCONTRADA", "La ruta no existe")
+    except SolicitudInvalida as e:
+        return responder_error(400, "SOLICITUD_INVALIDA", str(e))
     except ErrorApi as e:
-        return responder(e.http, {"error": {"codigo": e.codigo, "mensaje": e.mensaje}})
+        return responder_error(e.http, e.codigo, e.mensaje)
     except Exception as e:
         print(f"ERROR {metodo} {ruta}: {e!r}")
-        return responder(
-            500, {"error": {"codigo": "ERROR_INTERNO", "mensaje": "Algo falló en el servidor"}}
-        )
+        return responder_error(500, "ERROR_INTERNO", "Algo falló en el servidor")

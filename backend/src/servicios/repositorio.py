@@ -1,4 +1,4 @@
-"""Acceso a S3 y DynamoDB. Lo usan todas las Lambdas.
+"""Acceso a DynamoDB. Solo este archivo conoce `pk`, `sk` y cómo se guarda cada cosa.
 
 Para correr en local basta con definir AWS_ENDPOINT_URL: boto3 la lee solo.
 """
@@ -6,30 +6,24 @@ import os
 
 import boto3
 from boto3.dynamodb.conditions import Key
-from botocore.config import Config
 
-REGION = os.environ.get("AWS_REGION", "us-east-1")
-BUCKET = os.environ["BUCKET"]
 TABLA = os.environ["TABLA"]
-VENCE_SEG = 3600
 
-s3 = boto3.client(
-    "s3",
-    region_name=REGION,
-    config=Config(
-        signature_version="s3v4",
-        s3={"addressing_style": os.environ.get("S3_ESTILO", "virtual")},
-    ),
-)
-tabla = boto3.resource("dynamodb", region_name=REGION).Table(TABLA)
+tabla = boto3.resource(
+    "dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1")
+).Table(TABLA)
+
+
+def particion(audiencia_id):
+    return f"AUD#{audiencia_id}"
 
 
 def clave_meta(audiencia_id):
-    return {"pk": f"AUD#{audiencia_id}", "sk": "META"}
+    return {"pk": particion(audiencia_id), "sk": "META"}
 
 
-def leer_meta(audiencia_id):
-    return tabla.get_item(Key=clave_meta(audiencia_id), ConsistentRead=True).get("Item")
+def clave_lista(meta):
+    return {"pk": "LISTA", "sk": f"{meta['creada_en']}#{meta['audiencia_id']}"}
 
 
 def consultar(pk, prefijo="", descendente=False):
@@ -47,17 +41,24 @@ def consultar(pk, prefijo="", descendente=False):
         args["ExclusiveStartKey"] = pagina["LastEvaluatedKey"]
 
 
+def leer_meta(audiencia_id):
+    return tabla.get_item(Key=clave_meta(audiencia_id), ConsistentRead=True).get("Item")
+
+
+def listar_audiencias():
+    """Filas de LISTA, la más reciente primero."""
+    return consultar("LISTA", descendente=True)
+
+
 def crear_audiencia(meta):
     """Escribe META y su fila de LISTA juntas: el estado vive en las dos."""
-    audiencia_id = meta["audiencia_id"]
     fila = {
-        "pk": "LISTA",
-        "sk": f"{meta['creada_en']}#{audiencia_id}",
+        **clave_lista(meta),
         **{c: meta[c] for c in ("audiencia_id", "titulo", "estado", "creada_en")},
     }
     tabla.meta.client.transact_write_items(
         TransactItems=[
-            {"Put": {"TableName": TABLA, "Item": {**clave_meta(audiencia_id), **meta}}},
+            {"Put": {"TableName": TABLA, "Item": {**clave_meta(meta["audiencia_id"]), **meta}}},
             {"Put": {"TableName": TABLA, "Item": fila}},
         ]
     )
@@ -81,7 +82,7 @@ def cambiar_estado(meta, nuevo, desde=None, **campos):
         en_meta["ExpressionAttributeValues"][":desde"] = desde
     en_lista = {
         "TableName": TABLA,
-        "Key": {"pk": "LISTA", "sk": f"{meta['creada_en']}#{meta['audiencia_id']}"},
+        "Key": clave_lista(meta),
         "UpdateExpression": "SET #estado = :estado",
         "ExpressionAttributeNames": {"#estado": "estado"},
         "ExpressionAttributeValues": {":estado": nuevo},
@@ -104,8 +105,20 @@ def guardar_hechos(audiencia_id, hechos):
         for h in hechos:
             lote.put_item(
                 Item={
-                    "pk": f"AUD#{audiencia_id}",
+                    "pk": particion(audiencia_id),
                     "sk": f"HECHO#{h['inicio_seg']:06d}#{h['hecho_id']}",
                     **h,
                 }
             )
+
+
+def leer_hechos(audiencia_id):
+    """Salen ordenados por tiempo: `sk` lleva el segundo de inicio."""
+    return consultar(particion(audiencia_id), "HECHO#")
+
+
+def contar_totales(audiencia_id):
+    return {
+        "hechos": len(leer_hechos(audiencia_id)),
+        "diferencias": len(consultar(particion(audiencia_id), "DIF#")),
+    }

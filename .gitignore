@@ -21,3 +21,6 @@ dist/
 # Material del caso (va en S3, no en git)
 *.mp4
 *.pdf
+
+# Video, PDF y transcripción del caso
+material/

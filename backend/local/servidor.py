@@ -74,9 +74,9 @@ def sembrar():
         }
     )
     audiencia_id = json.loads(r["body"])["audiencia_id"]
-    meta = datos.leer_meta(audiencia_id)
-    datos.s3.put_object(
-        Bucket=datos.BUCKET, Key=meta["video_key"], Body=contenido, ContentType="video/mp4"
+    meta = repositorio.leer_meta(audiencia_id)
+    almacen.s3.put_object(
+        Bucket=almacen.BUCKET, Key=meta["video_key"], Body=contenido, ContentType="video/mp4"
     )
     simulador.recorrer(audiencia_id, pausa=0)
     return audiencia_id
@@ -84,9 +84,9 @@ def sembrar():
 
 if __name__ == "__main__":
     entorno.iniciar(PUERTO_S3, HOST, DIRECCION)
-    import api
-    import datos
     import simulador
+    from entradas import api
+    from servicios import almacen, repositorio
 
     api.lanzar_proceso = simulador.lanzar
     audiencia = sembrar()
