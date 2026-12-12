@@ -67,12 +67,34 @@ ESQUEMA = {
 LINEA = re.compile(r"\[inicio_seg=(\d+)\] (?:(spk_\w+): )?(.*)")
 VALORACIONES = re.compile(r"\b(?:mentir\w*|mient[ae]\w*|mint\w*|fals[oa]s?|falsedad\w*|contradi\w*)")
 ENTRE_COMILLAS = re.compile(r'"[^"]*"')
-# Un punto tras una palabra corta puede ser una abreviatura (Sr., art.): ahí no se corta.
-FIN_DE_FRASE = re.compile(r"(?:(?<=\w{4})|(?<=\]))[.!?]\s+(?=[^\W\d_a-z]|[¿¡\"«“])|\n+")
+# Fin de frase, con las marcas que hayan quedado después del punto.
+FIN_DE_FRASE = re.compile(
+    r"[.!?][\"”»)]?(?:\s*\[\d+\])*\s+(?=[A-ZÁÉÍÓÚÑ¿¡\"“«(])|\n+"
+)
+ABREVIATURA = re.compile(r"\b(?:srt?a?|dra?|lic|ing|gral|cnel|cap|prof|mons|uds?|vs|cfr|ee|uu|\w)$", re.I)
+# Frases que no se entienden, o pierden a quién se atribuyen, sin la anterior.
+DEPENDE_DE_LA_ANTERIOR = re.compile(
+    r"(?:(?:también|tampoco|además|asimismo|igualmente|luego|después|entonces|finalmente|"
+    r"posteriormente|allí|ahí|así|ello|eso|esto|él|ella|ellos|ellas|su|sus|lo|le|les|se|"
+    r"por (?:su parte|eso|ello|esto|lo tanto|otro lado)|en (?:cambio|ese|esa|este|esta|efecto)|"
+    r"sin embargo|no obstante|pero|y|a su vez|al respecto|tras (?:eso|ello|esto)|"
+    r"dice|dijo|cuenta|relata|añade|agrega|señala|afirma|menciona|explica|sostiene|indica|"
+    r"reconoce|recuerda|precisa|declara|manifiesta|expresa|describe|aclara|plantea|reitera|"
+    r"responde|admite|concluye|dispone|ordena)\b"
+    r"|(?:\w+,? ){0,8}(?:mism[oa]s?|dich[oa]s?|es[ea]|es[oa]s|est[ea]|est[oa]s|aquel(?:la)?|"
+    r"citad[oa]s?|anterior(?:es)?|otr[oa]s?|segund[oa])\b)"
+)
 
 
 class RespuestaInvalida(Exception):
-    """El modelo respondió algo que no se puede comprobar contra los fragmentos."""
+    """El modelo respondió algo que no se puede comprobar contra los fragmentos.
+
+    `rescate` es la respuesta con solo las frases comprobadas, o None si no queda ninguna.
+    """
+
+    def __init__(self, motivo, rescate=None):
+        super().__init__(motivo)
+        self.rescate = rescate
 
 
 def linea_de_turno(turno):
@@ -95,16 +117,29 @@ def responder(pregunta, fragmentos, pedir_json, vence):
         return revisar(salida, fragmentos)
     except RespuestaInvalida as e:
         print(f"Chat: respuesta descartada: {e}")
-        aviso = f"\n\nTu intento anterior se descartó: {e}. Cumple todas las reglas."
+        motivo, rescates = str(e), [e.rescate]
 
+    # Primero se reintenta y solo después se rescata: una respuesta completa vale la espera,
+    # y a la rescatada le falta algo sin que quien lee lo sepa.
     queda = vence - time.monotonic()
-    if queda < MINIMO_REINTENTO_SEG:
+    if queda >= MINIMO_REINTENTO_SEG:
+        aviso = f"\n\nTu intento anterior se descartó: {motivo}. Cumple todas las reglas."
+        try:
+            respuesta = revisar(pedir_json(SISTEMA, mensaje + aviso, ESQUEMA, queda), fragmentos)
+            if respuesta["citas"]:
+                return respuesta
+            print("Chat: el reintento dice que no hay información")
+        except RespuestaInvalida as e:
+            print(f"Chat: reintento descartado: {e}")
+            rescates.append(e.rescate)
+        except TimeoutError as e:
+            print(f"Chat: reintento sin respuesta: {e}")
+
+    rescates = [r for r in rescates if r]
+    if not rescates:
         return sin_informacion()
-    try:
-        return revisar(pedir_json(SISTEMA, mensaje + aviso, ESQUEMA, queda), fragmentos)
-    except (RespuestaInvalida, TimeoutError) as e:
-        print(f"Chat: reintento descartado: {e}")
-        return sin_informacion()
+    print("Chat: se rescatan las frases con todas sus citas comprobadas")
+    return max(rescates, key=lambda r: len(r["citas"]))
 
 
 def sin_informacion():
@@ -154,17 +189,62 @@ def revisar(salida, fragmentos):
         raise RespuestaInvalida("cada marca debe llevar un solo número, como [1][2]")
     if {int(m) for m in marcas} != set(numeros):
         raise RespuestaInvalida("las marcas de la respuesta y las citas no coinciden")
-    if any(not re.search(r"\[\d+\]", f) for f in FIN_DE_FRASE.split(respuesta) if f.strip()):
+    if any(not re.search(r"\[\d+\]", f) for f in separar_frases(respuesta)):
         raise RespuestaInvalida("hay una frase sin marca de cita")
     if VALORACIONES.search(ENTRE_COMILLAS.sub("", simplificar(respuesta))):
         raise RespuestaInvalida("usa una palabra de valoración fuera de comillas")
 
+    comprobadas, motivos = {}, []
+    for c in sorted(citas, key=lambda c: c["numero"]):
+        try:
+            comprobadas[c["numero"]] = ubicar_cita(c, fragmentos)
+        except RespuestaInvalida as e:
+            motivos.append(str(e))
+    if motivos:
+        raise RespuestaInvalida("; ".join(motivos), rescatar(respuesta, comprobadas))
     return {
         "respuesta": respuesta,
-        "citas": [
-            {"numero": c["numero"], **ubicar_cita(c, fragmentos)}
-            for c in sorted(citas, key=lambda c: c["numero"])
-        ],
+        "citas": [{"numero": n, **c} for n, c in comprobadas.items()],
+    }
+
+
+def separar_frases(texto):
+    """No corta en abreviaturas (Sr. Pérez) ni dentro de unas comillas."""
+    def comillas(hasta):
+        return sum(c in '"“”«»' for c in texto[:hasta])
+
+    cerradas = comillas(len(texto)) % 2 == 0
+    frases, desde = [], 0
+    for fin in FIN_DE_FRASE.finditer(texto):
+        if fin[0].strip():
+            if fin[0][0] == "." and ABREVIATURA.search(texto, desde, fin.start()):
+                continue
+            if cerradas and comillas(fin.end()) % 2:
+                continue
+        frases.append(texto[desde:fin.end()].strip())
+        desde = fin.end()
+    frases.append(texto[desde:].strip())
+    return [f for f in frases if f]
+
+
+def rescatar(respuesta, comprobadas):
+    """Deja solo las frases con todas sus citas en `comprobadas`, y renumera desde 1."""
+    quedan, anterior_quitada = [], False
+    for frase in separar_frases(respuesta):
+        marcas = {int(n) for n in re.findall(r"\[(\d+)\]", frase)}
+        huerfana = anterior_quitada and DEPENDE_DE_LA_ANTERIOR.match(frase.lower())
+        anterior_quitada = not marcas or not marcas <= comprobadas.keys() or bool(huerfana)
+        if not anterior_quitada:
+            quedan.append(frase)
+    if not quedan:
+        return None
+    texto = " ".join(quedan)
+    nuevos = {}
+    for n in re.findall(r"\[(\d+)\]", texto):
+        nuevos.setdefault(int(n), len(nuevos) + 1)
+    return {
+        "respuesta": re.sub(r"\[(\d+)\]", lambda m: f"[{nuevos[int(m[1])]}]", texto),
+        "citas": [{"numero": nuevo, **comprobadas[n]} for n, nuevo in nuevos.items()],
     }
 
 
@@ -180,8 +260,7 @@ def ubicar_cita(cita, fragmentos):
     fragmento = fragmentos[n - 1]
     original, lineas = _separar_lineas(fragmento)
     donde, posiciones = _simplificar(original)
-    # Los bordes evitan aceptar un pedazo de palabra ("no es" dentro de "camino estrecho").
-    hallado = re.search(rf"(?<!\w){re.escape(buscado)}(?!\w)", donde)
+    hallado = re.search(_con_bordes(buscado, fragmento["fuente"]), donde)
     if not hallado:
         raise RespuestaInvalida(
             f"el texto de la cita {cita['numero']} no está tal cual en el fragmento {n}"
@@ -195,6 +274,16 @@ def ubicar_cita(cita, fragmentos):
         "documento": None if es_video else fragmento["documento"],
         "pagina": None if es_video else fragmento["pagina"],
     }
+
+
+def _con_bordes(buscado, fuente):
+    """Patrón que encuentra `buscado` sin aceptar que corte una palabra o un número."""
+    antes = r"(?<!\w)" if re.match(r"\w", buscado) else ""
+    despues = r"(?!\w)" if re.search(r"\w$", buscado) else ""
+    if fuente == "documento" and re.search(r"[^\W\d_]$", buscado):
+        # En los PDF el número de una nota al pie queda pegado a la palabra: "guerra29".
+        despues = r"(?=\d{1,3}(?!\w)|\W|$)"
+    return antes + re.escape(buscado) + despues
 
 
 def _separar_lineas(fragmento):

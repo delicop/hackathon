@@ -5,6 +5,7 @@ Traduce cada petición HTTP al evento que API Gateway le entrega a la Lambda.
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -91,6 +92,8 @@ def sembrar():
 
 
 if __name__ == "__main__":
+    # Cada aviso sale al momento, aunque la consola sea un archivo o una tubería.
+    sys.stdout.reconfigure(line_buffering=True)
     entorno.iniciar(PUERTO_S3, HOST, DIRECCION)
     import buscador_local
     import modelo_local
@@ -102,9 +105,9 @@ if __name__ == "__main__":
     buscador.buscar = buscador_local.buscar
     modelo.pedir_json = modelo_local.pedir_json
     audiencia = sembrar()
-    print(f"API local:          http://{DIRECCION}:{PUERTO}", flush=True)
-    print(f"Audiencia de prueba: {audiencia}", flush=True)
-    print("Todo vive en memoria: al cerrar (Ctrl+C) se borra.", flush=True)
+    print(f"API local:          http://{DIRECCION}:{PUERTO}")
+    print(f"Audiencia de prueba: {audiencia}")
+    print("Todo vive en memoria: al cerrar (Ctrl+C) se borra.")
     try:
         ThreadingHTTPServer((HOST, PUERTO), Puente).serve_forever()
     except KeyboardInterrupt:

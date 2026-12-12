@@ -32,6 +32,16 @@ def cita(numero=1, fragmento=1, texto="yo recibí llamadas con amenazas"):
     return {"numero": numero, "fragmento": fragmento, "texto": texto}
 
 
+# Tal como pdfium extrae la página 25 de seriec_352_esp.pdf: la nota 107 queda pegada.
+PAGINA_25 = {
+    "fuente": "documento", "inicio_seg": None, "documento": "seriec_352_esp.pdf", "pagina": 25,
+    "texto": "Andrea Carvajal Bolaños y María Alejandra Carvajal Bolaños, debido a que “no hubo \r\n"
+             "consentimiento para acogerse a los esquemas de seguridad que se ofrecía”107. \r\n"
+             "Adicionalmente, la Unidad Nacional de Derechos Humanos y DIH consideró que, debido al \r\n"
+             "riesgo que se generaba en 1999 por la guerra29 y el oficio 4512",
+}
+
+
 def preguntar(*salidas, segundos=20, fragmentos=(VIDEO, PDF)):
     """Devuelve la respuesta y los mensajes que recibió el modelo."""
     pendientes, mensajes = list(salidas), []
@@ -155,3 +165,136 @@ def test_el_modelo_no_ve_los_segundos():
     _, (mensaje,) = preguntar(salida())
     assert "inicio_seg" not in mensaje and "312" not in mensaje
     assert "spk_1: Sí, yo recibí" in mensaje
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "debido a que “no hubo consentimiento para acogerse a los esquemas de seguridad que se ofrecía”",
+        '"no hubo consentimiento para acogerse a los esquemas de seguridad que se ofrecía"',
+        "a los esquemas de seguridad que se ofrecía”107.",
+        "se generaba en 1999 por la guerra",  # nota pegada a la última palabra
+        "se generaba en 1999 por la guerra29",
+        "riesgo que se generaba en 1999",
+    ],
+)
+def test_una_nota_al_pie_pegada_no_invalida_la_cita(texto):
+    salida_ = salida("El documento señala que no hubo consentimiento [1].", [cita(texto=texto)])
+    r, mensajes = preguntar(salida_, fragmentos=[PAGINA_25])
+    assert len(mensajes) == 1 and r["citas"][0]["pagina"] == 25
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "riesgo que se generaba en 199",  # número cortado
+        "riesgo que se generaba en 19",
+        "por la guerra2",
+        "por la guerr",
+        "99 por la guerra",
+        "y el oficio 451",
+        "no hubo permiso para acogerse",  # palabra cambiada
+        "no hubo para acogerse a los esquemas",  # palabra saltada
+    ],
+)
+def test_palabras_o_numeros_cortados_o_distintos_no_valen(texto):
+    mala = salida("El documento señala algo [1].", [cita(texto=texto)])
+    assert preguntar(mala, mala, fragmentos=[PAGINA_25])[0] == NADA
+
+
+# --- Rescate por frases ---------------------------------------------------
+
+INVENTADA = "nunca hubo protección alguna"
+
+
+def mixta(respuesta, buenas, malas):
+    """Cita 1 a n: las de `buenas` existen en VIDEO y las de `malas` no."""
+    citas = [cita(n) for n in buenas] + [cita(n, texto=INVENTADA) for n in malas]
+    return salida(respuesta, citas)
+
+
+def rescatada(respuesta, buenas, malas, segundos=1):
+    r, _ = preguntar(mixta(respuesta, buenas, malas), segundos=segundos)
+    assert [c["numero"] for c in r["citas"]] == list(range(1, len(r["citas"]) + 1))
+    assert all(c["texto"] == "yo recibí llamadas con amenazas" for c in r["citas"])
+    return r["respuesta"]
+
+
+def test_rescata_y_renumera():
+    texto = (
+        "El documento niega la protección [1]. La declarante dice que hubo llamadas [4][2]. "
+        "La sentencia lo confirma [3][2]."
+    )
+    assert rescatada(texto, [2, 4], [1, 3]) == "La declarante dice que hubo llamadas [1][2]."
+
+
+def test_una_frase_con_una_sola_cita_mala_se_quita():
+    assert rescatada("La declarante dice que hubo llamadas [1][2].", [1], [2]) == chat.SIN_INFORMACION
+
+
+@pytest.mark.parametrize(
+    "inicio",
+    ["Según el mismo documento,", "Además,", "Añade que", "Él dice que", "Por su parte,",
+     "En esa página se dice que", "Sobre el testigo Pablo Emilio Bonilla, ese documento dice que",
+     "La otra persona dice que", "Dicho informe señala que"],
+)
+def test_no_queda_una_frase_que_depende_de_la_eliminada(inicio):
+    texto = (
+        f"El documento niega todo [1]. {inicio} hubo llamadas [2]. También hubo cartas [3]. "
+        "La declarante dice que tuvo miedo [4]."
+    )
+    assert rescatada(texto, [2, 3, 4], [1]) == "La declarante dice que tuvo miedo [1]."
+
+
+def test_la_referencia_a_una_frase_que_queda_se_conserva():
+    texto = "La declarante dice que hubo llamadas [1]. Añade que tuvo miedo [2]. La Corte calló [3]."
+    esperado = "La declarante dice que hubo llamadas [1]. Añade que tuvo miedo [2]."
+    assert rescatada(texto, [1, 2], [3]) == esperado
+
+
+def test_se_reintenta_antes_de_rescatar():
+    parcial = mixta("La declarante dice que hubo llamadas [1]. La Corte calló [2].", [1], [2])
+    r, mensajes = preguntar(parcial, salida())
+    assert r["respuesta"] == salida()["respuesta"] and len(mensajes) == 2
+
+
+@pytest.mark.parametrize(
+    "segunda",
+    [TimeoutError("lento"), salida(suficiente=False), salida("Sin marca.", []),
+     salida(citas=[cita(texto=INVENTADA)])],
+    ids=["se demora", "dice que no hay", "no cumple", "también inventa"],
+)
+def test_si_el_reintento_no_sirve_vale_lo_comprobado_del_primero(segunda):
+    parcial = mixta("La declarante dice que hubo llamadas [1]. La Corte calló [2].", [1], [2])
+    r, _ = preguntar(parcial, segunda)
+    assert r["respuesta"] == "La declarante dice que hubo llamadas [1]."
+
+
+def test_de_dos_rescates_gana_el_que_conserva_mas():
+    uno = mixta("La declarante dice que hubo llamadas [1]. La Corte calló [2].", [1], [2])
+    dos = mixta("La declarante habló [1]. La declarante temió [2]. La Corte calló [3].", [1, 2], [3])
+    assert preguntar(uno, dos)[0]["respuesta"] == "La declarante habló [1]. La declarante temió [2]."
+
+
+@pytest.mark.parametrize(
+    "respuesta",
+    ["La declarante dice que hubo llamadas [1]. Nació en Pitalito. La Corte calló [2].",
+     "La declarante dice que hubo llamadas [1]. Eso es mentira [2].",
+     "La declarante dice que hubo llamadas [1]. La Corte calló [2][3]."],
+    ids=["frase sin marca", "valoración", "marca sin cita"],
+)
+def test_el_rescate_no_relaja_los_demas_candados(respuesta):
+    assert preguntar(mixta(respuesta, [1], [2]), segundos=1)[0] == NADA
+
+
+def test_separar_frases():
+    separar = chat.separar_frases
+    assert separar("El Sr. Pérez fue a EE. UU. Después volvió [1]. Calló.") == [
+        "El Sr. Pérez fue a EE. UU. Después volvió [1].", "Calló.",
+    ]
+    assert separar("Fue él. Dijo “No. Yo no fui” [1]. Calló.") == [
+        "Fue él.", "Dijo “No. Yo no fui” [1].", "Calló.",
+    ]
+    assert separar("Lo dijo. [1] Nació en 1998. [2][3] Calló (ayer). Fin") == [
+        "Lo dijo. [1]", "Nació en 1998. [2][3]", "Calló (ayer).", "Fin",
+    ]
