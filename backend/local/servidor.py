@@ -1,0 +1,99 @@
+"""API local. Desde backend/:  ./local/iniciar.sh
+
+Traduce cada petición HTTP al evento que API Gateway le entrega a la Lambda.
+"""
+import json
+import os
+import subprocess
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import entorno
+
+HOST = os.environ.get("HOST_LOCAL", "127.0.0.1")  # 0.0.0.0 para abrirlo a la red
+DIRECCION = os.environ.get("DIRECCION", "localhost")  # la IP de este PC si se abre
+PUERTO = int(os.environ.get("PUERTO", "8000"))
+PUERTO_S3 = int(os.environ.get("PUERTO_S3", "9000"))
+
+
+class Puente(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def atender(self):
+        largo = int(self.headers.get("Content-Length") or 0)
+        cuerpo = self.rfile.read(largo).decode("utf-8", "replace")
+        if self.command == "OPTIONS":
+            r = {"statusCode": 204, "headers": {}, "body": ""}
+        else:
+            r = api.handler(
+                {
+                    "rawPath": urlsplit(self.path).path,
+                    "requestContext": {"http": {"method": self.command}},
+                    "body": cuerpo,
+                    "isBase64Encoded": False,
+                }
+            )
+        salida = r["body"].encode("utf-8")
+        self.send_response(r["statusCode"])
+        for nombre, valor in r["headers"].items():
+            self.send_header(nombre, valor)
+        # En AWS estos encabezados los pone API Gateway.
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        if r["statusCode"] != 204:
+            self.send_header("Content-Length", str(len(salida)))
+        self.end_headers()
+        self.wfile.write(salida)
+
+    do_GET = do_POST = do_PUT = do_OPTIONS = atender
+
+
+def sembrar():
+    """Deja lista una audiencia con un video de 5 minutos que muestra los segundos."""
+    with tempfile.TemporaryDirectory() as carpeta:
+        video = Path(carpeta) / "prueba.mp4"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+             "testsrc=size=640x360:rate=5:duration=300", "-c:v", "libopenh264",
+             "-b:v", "200k", "-g", "5", "-pix_fmt", "yuv420p",
+             "-movflags", "+faststart", str(video)],
+            check=True,
+        )
+        contenido = video.read_bytes()
+    r = api.crear(
+        {
+            "body": json.dumps(
+                {
+                    "titulo": "Audiencia de prueba (datos simulados)",
+                    "video": {"nombre": "prueba.mp4", "tipo": "video/mp4"},
+                }
+            )
+        }
+    )
+    audiencia_id = json.loads(r["body"])["audiencia_id"]
+    meta = datos.leer_meta(audiencia_id)
+    datos.s3.put_object(
+        Bucket=datos.BUCKET, Key=meta["video_key"], Body=contenido, ContentType="video/mp4"
+    )
+    simulador.recorrer(audiencia_id, pausa=0)
+    return audiencia_id
+
+
+if __name__ == "__main__":
+    entorno.iniciar(PUERTO_S3, HOST, DIRECCION)
+    import api
+    import datos
+    import simulador
+
+    api.lanzar_proceso = simulador.lanzar
+    audiencia = sembrar()
+    print(f"API local:          http://{DIRECCION}:{PUERTO}", flush=True)
+    print(f"Audiencia de prueba: {audiencia}", flush=True)
+    print("Todo vive en memoria: al cerrar (Ctrl+C) se borra.", flush=True)
+    try:
+        ThreadingHTTPServer((HOST, PUERTO), Puente).serve_forever()
+    except KeyboardInterrupt:
+        pass
