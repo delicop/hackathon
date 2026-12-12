@@ -1,7 +1,5 @@
-body { font-family: sans-serif; margin: 0.5rem 1rem; max-width: 1200px; }
+body { font-family: sans-serif; margin: 0 1rem; height: 100vh; display: flex; flex-direction: column; }
 small { font-size: 0.6em; color: #666; font-weight: normal; }
-.columnas { display: flex; gap: 2rem; flex-wrap: wrap; }
-.columnas > section { flex: 1 1 400px; min-width: 0; }
 .error { background: #fde8e8; color: #900; padding: 0.5rem; border: 1px solid #c00; }
 form label { display: block; margin-bottom: 0.5rem; }
 form input[type=text], form input[type=number] { display: block; width: 100%; box-sizing: border-box; }
@@ -14,25 +12,23 @@ li.hecho:hover { background: #f5f5dc; }
 .tiempo { font-family: monospace; font-weight: bold; }
 .tipo { font-size: 0.8em; background: #eee; padding: 0 0.3em; }
 .cita { color: #555; font-style: italic; display: block; }
-video { width: 100%; max-height: 26vh; background: #000; }
+video { width: 100%; max-height: 32vh; flex: none; background: #000; }
 
-.columnas > section + section { position: sticky; top: 0; align-self: flex-start; height: calc(100vh - 3rem); display: flex; flex-direction: column; background: #fff; }
 #detalle { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #detalle[hidden] { display: none; }
-#detalle > p, #detalle > h3, .columnas > section + section > h2 { margin: 0.2rem 0; }
-.panel { flex: 1; min-height: 0; flex-direction: column; }
-.panel:not([hidden]) { display: flex; }
-.desplazable { flex: 1; min-height: 0; max-height: none; overflow-y: auto; position: relative; margin: 0; }
+#cabecera { margin: 0.2rem 0; }
+#principal { display: grid; grid-template-columns: 1.3fr 1fr 1.1fr; gap: 0.8rem; flex: 1; min-height: 0; }
+#principal > section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#principal h3 { margin: 0.3rem 0; }
+#chat-cuerpo { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#chat-cuerpo[hidden] { display: none; }
+.desplazable { flex: 1; min-height: 0; overflow-y: auto; position: relative; margin: 0; }
 li.turno { cursor: pointer; border-bottom: 1px solid #ddd; padding: 0.3rem; }
 li.actual { background: #fff3a0; border-left: 4px solid #e69500; }
 #en-vivo { background: #1d2b3a; color: #fff; padding: 0.6rem; margin-top: 0.3rem; min-height: 4.5em; }
 #en-vivo-texto { font-size: 1.2em; margin-top: 0.3rem; }
 #en-vivo.silencio { opacity: 0.45; }
 
-#pestanas { margin-top: 0.4rem; }
-#pestanas button { padding: 0.3rem 0.8rem; border: 1px solid #999; background: #eee; cursor: pointer; }
-#pestanas button.activa { background: #1d2b3a; color: #fff; }
-.panel h3 { margin: 0.3rem 0; }
 #chat-mensajes { border: 1px solid #ccc; padding: 0.3rem; }
 .mensaje { margin-bottom: 0.5rem; padding: 0.3rem; }
 .mensaje.pregunta { background: #e8f0fe; }
@@ -47,3 +43,30 @@ li.actual { background: #fff3a0; border-left: 4px solid #e69500; }
 #form-chat { display: flex; gap: 0.3rem; margin-top: 0.3rem; }
 #form-chat input { flex: 1; }
 h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
+
+#franja { margin-bottom: 0.3rem; }
+#franja summary { cursor: pointer; font-weight: bold; }
+.franja-contenido { display: flex; gap: 2rem; flex-wrap: wrap; }
+.franja-contenido > div { flex: 1 1 300px; min-width: 0; }
+.franja-contenido h2 { font-size: 1rem; margin: 0.3rem 0; }
+#lista-audiencias { max-height: 22vh; overflow-y: auto; margin: 0; }
+#pasos-subida { margin: 0.2rem 0; padding-left: 1.5rem; font-size: 0.9em; }
+#pasos-subida:empty { display: none; }
+#detalle-vacio { margin: 0.5rem 0; }
+#detalle-error { margin-left: 0.5rem; }
+#chat-mensajes { min-height: 3rem; }
+#chat-estado { margin: 0.2rem 0; min-height: 1.1em; }
+.nota { flex: none; }
+#form-chat, #sugerencias { flex: none; }
+@media (max-width: 999px) {
+  body { height: auto; display: block; }
+  #detalle { display: block; }
+  #detalle[hidden] { display: none; }
+  #principal { display: flex; flex-direction: column; }
+  .desplazable { max-height: 45vh; flex: none; }
+  #chat-cuerpo { display: block; }
+  #chat-cuerpo[hidden] { display: none; }
+  video { max-height: none; }
+}
+#estado-turnos:empty { display: none; }
+#estado-turnos { margin: 0.2rem 0; }

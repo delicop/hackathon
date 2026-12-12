@@ -10,59 +10,65 @@
   <h1>Prueba manual de la API <small id="api-base"></small></h1>
   <p id="mensaje-error" class="error" hidden></p>
 
-  <div class="columnas">
-    <section>
-      <h2>Audiencias <button id="btn-refrescar" type="button">Refrescar</button></h2>
-      <ul id="lista-audiencias"></ul>
+  <details id="franja" open>
+    <summary>Audiencias y subida</summary>
+    <div class="franja-contenido">
+      <div>
+        <h2>Audiencias <button id="btn-refrescar" type="button">Refrescar</button></h2>
+        <ul id="lista-audiencias"></ul>
+      </div>
+      <div>
+        <h2>Subir audiencia</h2>
+        <form id="form-subir">
+          <label>Título <input type="text" id="campo-titulo" required></label>
+          <label>Video <input type="file" id="campo-video" accept="video/*" required></label>
+          <label>PDF (opcionales) <input type="file" id="campo-pdfs" accept="application/pdf" multiple></label>
+          <label>Desfase en segundos (opcional) <input type="number" id="campo-desfase" min="0" step="1"></label>
+          <button type="submit" id="btn-subir">Subir y procesar</button>
+        </form>
+      </div>
+    </div>
+  </details>
+  <ol id="pasos-subida"></ol>
 
-      <h2>Subir audiencia</h2>
-      <form id="form-subir">
-        <label>Título <input type="text" id="campo-titulo" required></label>
-        <label>Video <input type="file" id="campo-video" accept="video/*" required></label>
-        <label>PDF (opcionales) <input type="file" id="campo-pdfs" accept="application/pdf" multiple></label>
-        <label>Desfase en segundos (opcional) <input type="number" id="campo-desfase" min="0" step="1"></label>
-        <button type="submit" id="btn-subir">Subir y procesar</button>
-      </form>
-      <ol id="pasos-subida"></ol>
-    </section>
-
-    <section>
-      <h2>Detalle</h2>
-      <div id="detalle" hidden>
-        <h3 id="detalle-titulo"></h3>
-        <p>Estado: <strong id="detalle-estado"></strong></p>
-        <p id="detalle-error" class="error" hidden></p>
+  <p id="detalle-vacio">Elija una audiencia de la lista.</p>
+  <div id="detalle" hidden>
+    <div id="cabecera">
+      <strong id="detalle-titulo"></strong> &middot; Estado: <strong id="detalle-estado"></strong>
+      <span id="detalle-error" class="error" hidden></span>
+    </div>
+    <div id="principal">
+      <section id="col-izquierda">
         <video id="video" controls></video>
         <div id="en-vivo">
           <div class="en-vivo-cabecera"><span id="en-vivo-minuto" class="tiempo"></span> <strong id="en-vivo-hablante"></strong></div>
           <div id="en-vivo-texto"></div>
         </div>
-        <div id="pestanas">
-          <button type="button" data-pestana="hechos" class="activa">Hechos</button>
-          <button type="button" data-pestana="turnos">Transcripción</button>
-          <button type="button" data-pestana="chat" id="pestana-chat" hidden>Preguntar</button>
-        </div>
-        <div id="panel-hechos" class="panel">
-          <ul id="lista-hechos" class="desplazable"></ul>
-        </div>
-        <div id="panel-turnos" class="panel" hidden>
-          <p id="estado-turnos"></p>
-          <ul id="lista-turnos" class="desplazable"></ul>
-        </div>
-        <div id="panel-chat" class="panel" hidden>
-          <h3>Preguntar sobre el caso</h3>
+        <h3>Transcripción</h3>
+        <p id="estado-turnos"></p>
+        <ul id="lista-turnos" class="desplazable"></ul>
+      </section>
+
+      <section id="col-centro">
+        <h3>Hechos</h3>
+        <ul id="lista-hechos" class="desplazable"></ul>
+      </section>
+
+      <section id="col-derecha">
+        <h3>Preguntar sobre el caso</h3>
+        <p id="chat-aviso">Las preguntas estarán disponibles cuando la audiencia esté lista.</p>
+        <div id="chat-cuerpo" hidden>
           <div id="sugerencias"></div>
           <div id="chat-mensajes" class="desplazable"></div>
+          <p id="chat-estado"></p>
           <form id="form-chat">
             <input type="text" id="campo-pregunta" placeholder="Escriba su pregunta" autocomplete="off">
             <button type="submit" id="btn-preguntar">Preguntar</button>
           </form>
-          <p id="chat-estado"></p>
           <p class="nota">Respuestas generadas con IA a partir de esta audiencia y sus documentos. Verifique cada punto contra la fuente.</p>
         </div>
-      </div>
-      <p id="detalle-vacio">Elige una audiencia de la lista.</p>
-    </section>
+      </section>
+    </div>
   </div>
 
   <script src="app.js"></script>

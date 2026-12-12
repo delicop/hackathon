@@ -96,8 +96,8 @@ function pintarEstado(audiencia) {
   $("detalle-titulo").textContent = audiencia.titulo;
   $("detalle-estado").textContent = audiencia.estado;
   const hayChat = audiencia.estado === "lista";
-  $("pestana-chat").hidden = !hayChat;
-  if (!hayChat && pestanaActiva() === "chat") mostrarPestana("hechos");
+  $("chat-cuerpo").hidden = !hayChat;
+  $("chat-aviso").hidden = hayChat;
   const caja = $("detalle-error");
   caja.textContent = audiencia.mensaje_error ? "Mensaje de error: " + audiencia.mensaje_error : "";
   caja.hidden = !audiencia.mensaje_error;
@@ -207,10 +207,7 @@ function crearSeguidor(ul, items, elementos, clave, alCambiar) {
     estado.movimientoPropio = true;
     ul.scrollTop = objetivo;
   }
-  // Al volver a mostrar la lista se fuerza un nuevo recentrado.
-  actualizar.reiniciar = () => { estado.clave = null; estado.pausadoHasta = 0; };
-  return actualizar;
-  function actualizar(t) {
+  return function actualizar(t) {
     const indice = buscarActual(items, t);
     const nueva = clave(indice, t);
     if (nueva === estado.clave) return;
@@ -222,24 +219,10 @@ function crearSeguidor(ul, items, elementos, clave, alCambiar) {
     }
     if (indice >= 0 && Date.now() >= estado.pausadoHasta) centrar(elementos[indice]);
     if (alCambiar) alCambiar(indice, t);
-  }
+  };
 }
 
 let seguidores = [];
-
-// ---------------------------------------------------------------
-// Pestañas
-// ---------------------------------------------------------------
-function mostrarPestana(nombre) {
-  for (const b of document.querySelectorAll("#pestanas button")) b.classList.toggle("activa", b.dataset.pestana === nombre);
-  for (const p of document.querySelectorAll(".panel")) p.hidden = p.id !== "panel-" + nombre;
-  for (const s of seguidores) s.reiniciar();
-  actualizarSeguimiento();
-}
-
-function pestanaActiva() {
-  return document.querySelector("#pestanas button.activa").dataset.pestana;
-}
 
 function actualizarSeguimiento() {
   const t = $("video").currentTime;
@@ -274,8 +257,9 @@ async function abrirAudiencia(id) {
   $("video").load();
   limpiarSeguimiento();
   limpiarChat();
-  mostrarPestana("hechos");
-  $("pestana-chat").hidden = true;
+  $("franja").open = false; // plegada para dejar sitio; se reabre con un clic
+  $("chat-cuerpo").hidden = true;
+  $("chat-aviso").hidden = false;
   mostrarError("");
   refrescarLista();
   await consultarEstado(id);
@@ -339,9 +323,9 @@ async function refrescarLista() {
 // Chat
 // ---------------------------------------------------------------
 const PREGUNTAS_SUGERIDAS = [
-  "¿De qué trata esta audiencia?",
-  "¿Qué hechos con fecha o lugar se mencionan?",
-  "¿Qué reconoce o admite cada hablante?",
+  "¿Qué se dijo sobre las amenazas?",
+  "¿Quién presenció los hechos?",
+  "¿Qué medidas de protección hubo?",
 ];
 let generacionChat = 0; // cambia al cambiar de audiencia: descarta respuestas viejas
 
@@ -505,6 +489,5 @@ for (const ev of ["timeupdate", "seeked", "loadedmetadata"]) $("video").addEvent
 $("btn-refrescar").addEventListener("click", refrescarLista);
 $("form-subir").addEventListener("submit", manejarSubida);
 $("form-chat").addEventListener("submit", manejarPregunta);
-for (const b of document.querySelectorAll("#pestanas button")) b.addEventListener("click", () => mostrarPestana(b.dataset.pestana));
 pintarSugerencias();
 refrescarLista();
