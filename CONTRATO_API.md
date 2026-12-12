@@ -209,6 +209,23 @@ Para cambiar "Hablante 1" por "Testigo", "Juez", etc.
 
 Respuesta `200`: la misma lista ya actualizada.
 
+### 9. `GET /audiencias/{id}/turnos` — transcripción para seguir el video
+
+Agregada el 12 de diciembre. Requiere estado `lista`. Vienen ordenados por `inicio_seg`.
+
+```json
+{
+  "turnos": [
+    { "inicio_seg": 312, "fin_seg": 326, "hablante_id": "spk_1",
+      "texto": "yo fui ese mismo día a poner la denuncia" }
+  ]
+}
+```
+
+- `hablante_id` puede ser `null` si no se sabe quién habla.
+- Puede haber silencios entre un turno y el siguiente.
+- Si la audiencia no tiene transcripción guardada, `turnos` viene vacío.
+
 ## Paradas conjuntas (los dos al tiempo)
 
 | Parada | Cuándo | Qué se prueba juntos | Queda aprobado si |
