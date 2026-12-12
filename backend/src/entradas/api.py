@@ -1,13 +1,17 @@
-"""Lambda `api`: rutas 1 a 5 y 9 de CONTRATO_API.md."""
+"""Lambda `api`: rutas 1 a 5, 7 y 9 de CONTRATO_API.md."""
 import base64
 import json
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from logica.validaciones import SolicitudInvalida, validar_audiencia
-from servicios import almacen, repositorio
+from logica import chat
+from logica.validaciones import SolicitudInvalida, validar_audiencia, validar_pregunta
+from servicios import almacen, buscador, modelo, repositorio
+
+CHAT_SEG = 22  # el contrato promete menos de 25 en total
 
 
 class ErrorApi(Exception):
@@ -102,7 +106,7 @@ def crear(evento):
                 {
                     **d,
                     **datos_subida(
-                        f"documentos/{audiencia_id}/{d['nombre']}", "application/pdf"
+                        almacen.clave_documento(audiencia_id, d["nombre"]), "application/pdf"
                     ),
                 }
                 for d in documentos
@@ -167,6 +171,14 @@ def turnos(evento, audiencia_id):
     return responder(200, {"turnos": [{c: f[c] for c in campos} for f in filas]})
 
 
+def preguntar(evento, audiencia_id):
+    vence = time.monotonic() + CHAT_SEG
+    exigir_lista(audiencia_id)
+    pregunta = validar_pregunta(leer_cuerpo(evento))
+    fragmentos = buscador.buscar(audiencia_id, pregunta)
+    return responder(200, chat.responder(pregunta, fragmentos, modelo.pedir_json, vence))
+
+
 RUTAS = [
     ("POST", r"/audiencias", crear),
     ("GET", r"/audiencias", listar),
@@ -174,6 +186,7 @@ RUTAS = [
     ("GET", r"/audiencias/([^/]+)", detalle),
     ("GET", r"/audiencias/([^/]+)/hechos", hechos),
     ("GET", r"/audiencias/([^/]+)/turnos", turnos),
+    ("POST", r"/audiencias/([^/]+)/preguntas", preguntar),
 ]
 
 

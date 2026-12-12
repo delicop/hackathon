@@ -9,9 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "local"))
 import entorno
 
 entorno.iniciar(puerto_s3=0)
+import buscador_local
 import simulador
 from entradas import api
-from servicios import almacen, repositorio
+from logica import chat
+from servicios import almacen, buscador, modelo, repositorio
 
 
 def llamar(metodo, ruta, cuerpo=None):
@@ -164,3 +166,85 @@ def test_otros_errores_de_s3_no_se_ocultan(ruta_lista, monkeypatch):
     monkeypatch.setattr(almacen, "BUCKET", "no-existe")
     http, r = llamar("GET", ruta_lista + "/turnos")
     assert (http, r["error"]["codigo"]) == (500, "ERROR_INTERNO")
+
+
+# --- Chat -----------------------------------------------------------------
+
+
+def pdf_de_prueba(*paginas):
+    """PDF mínimo, sin tabla de referencias: pdfium la reconstruye."""
+    n = len(paginas)
+    hijos = " ".join(f"{10 + i} 0 R" for i in range(n))
+    objetos = [
+        "1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj",
+        f"2 0 obj <</Type/Pages/Count {n}/Kids[{hijos}]>> endobj",
+        "3 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj",
+    ]
+    for i, texto in enumerate(paginas):
+        dibujo = f"BT /F1 12 Tf 50 700 Td ({texto}) Tj ET"
+        objetos += [
+            f"{10 + i} 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]"
+            f"/Resources<</Font<</F1 3 0 R>>>>/Contents {50 + i} 0 R>> endobj",
+            f"{50 + i} 0 obj <</Length {len(dibujo)}>> stream\n{dibujo}\nendstream endobj",
+        ]
+    return ("%PDF-1.4\n" + "\n".join(objetos) + "\ntrailer <</Root 1 0 R>>").encode()
+
+
+def test_preguntar(solicitud, monkeypatch):
+    creada = llamar("POST", "/audiencias", solicitud)[1]
+    audiencia_id = creada["audiencia_id"]
+    subir(
+        creada["subida_documentos"][0],
+        pdf_de_prueba("Antecedentes del caso", "El informe confirma las amenazas"),
+    )
+    almacen.guardar_turnos(audiencia_id, [
+        {"inicio_seg": 5, "fin_seg": 9, "hablante_id": None, "texto": "Buenos días a todos."},
+        {"inicio_seg": 12, "fin_seg": 20, "hablante_id": None, "texto": "Recibí amenazas en mayo."},
+    ])
+    repositorio.cambiar_estado(repositorio.leer_meta(audiencia_id), "lista")
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        assert 0 < segundos < 25
+        return {
+            "suficiente": True,
+            "respuesta": "La declarante dice que fue en mayo [1]. El documento lo confirma [2].",
+            "citas": [
+                {"numero": 1, "fragmento": 1, "texto": "recibi amenazas en mayo"},
+                {"numero": 2, "fragmento": 2, "texto": "confirma las amenazas"},
+            ],
+        }
+
+    monkeypatch.setattr(buscador, "buscar", buscador_local.buscar)
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    ruta = f"/audiencias/{audiencia_id}/preguntas"
+    assert llamar("POST", ruta, {"pregunta": "¿Hubo amenazas?"}) == (200, {
+        "respuesta": "La declarante dice que fue en mayo [1]. El documento lo confirma [2].",
+        "citas": [
+            {"numero": 1, "fuente": "video", "inicio_seg": 12,
+             "texto": "Recibí amenazas en mayo", "documento": None, "pagina": None},
+            {"numero": 2, "fuente": "documento", "inicio_seg": None,
+             "texto": "confirma las amenazas", "documento": "sentencia.pdf", "pagina": 2},
+        ],
+    })
+    # Nada en común con el material: ni siquiera se llama al modelo.
+    monkeypatch.setattr(modelo, "pedir_json", None)
+    assert llamar("POST", ruta, {"pregunta": "¿Y el helicóptero?"}) == (
+        200, {"respuesta": chat.SIN_INFORMACION, "citas": []}
+    )
+
+
+def test_preguntar_rechaza(solicitud, ruta_lista):
+    pregunta = {"pregunta": "¿Qué dijo?"}
+    http, r = llamar("POST", "/audiencias/nada/preguntas", pregunta)
+    assert (http, r["error"]["codigo"]) == (404, "NO_ENCONTRADA")
+    sin_procesar = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
+    http, r = llamar("POST", f"/audiencias/{sin_procesar}/preguntas", pregunta)
+    assert (http, r["error"]["codigo"]) == (409, "NO_LISTA")
+    http, r = llamar("POST", ruta_lista + "/preguntas", {"pregunta": "  "})
+    assert (http, r["error"]["codigo"]) == (400, "SOLICITUD_INVALIDA")
+
+
+def test_preguntar_sin_knowledge_base(ruta_lista, capsys):
+    http, r = llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Qué dijo?"})
+    assert (http, r["error"]["codigo"]) == (500, "ERROR_INTERNO")
+    assert "Falta configurar la Knowledge Base" in capsys.readouterr().out

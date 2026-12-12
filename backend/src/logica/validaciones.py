@@ -1,5 +1,7 @@
-"""Reglas de lo que se acepta al crear una audiencia (ruta 1 de CONTRATO_API.md)."""
+"""Reglas de lo que se acepta al crear una audiencia o hacer una pregunta (rutas 1 y 7)."""
 import re
+
+MAXIMO_PREGUNTA = 500
 
 
 class SolicitudInvalida(Exception):
@@ -34,6 +36,13 @@ def validar_audiencia(cuerpo):
         "documentos": [{"nombre": n} for n in nombres],
         "desfase_seg": desfase,
     }
+
+
+def validar_pregunta(cuerpo):
+    pregunta = texto_obligatorio(cuerpo, "pregunta", "pregunta")
+    if len(pregunta) > MAXIMO_PREGUNTA:
+        raise SolicitudInvalida(f"pregunta no puede pasar de {MAXIMO_PREGUNTA} caracteres")
+    return pregunta
 
 
 def texto_obligatorio(objeto, campo, donde):

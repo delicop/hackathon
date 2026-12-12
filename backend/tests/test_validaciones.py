@@ -8,7 +8,12 @@ import pytest
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC))
-from logica.validaciones import SolicitudInvalida, validar_audiencia
+from logica.validaciones import (
+    MAXIMO_PREGUNTA,
+    SolicitudInvalida,
+    validar_audiencia,
+    validar_pregunta,
+)
 
 MINIMA = {"titulo": "Prueba", "video": {"nombre": "tramo.mp4", "tipo": "video/mp4"}}
 
@@ -41,6 +46,15 @@ def test_rechaza_con_mensaje(cuerpo, mensaje):
     with pytest.raises(SolicitudInvalida) as e:
         validar_audiencia(cuerpo)
     assert str(e.value) == mensaje
+
+
+def test_pregunta():
+    assert validar_pregunta({"pregunta": " ¿Qué dijo? "}) == "¿Qué dijo?"
+    largo = "a" * MAXIMO_PREGUNTA
+    assert validar_pregunta({"pregunta": largo}) == largo
+    for malo in ({}, [], {"pregunta": " "}, {"pregunta": 3}, {"pregunta": largo + "a"}):
+        with pytest.raises(SolicitudInvalida):
+            validar_pregunta(malo)
 
 
 def test_logica_no_importa_aws():

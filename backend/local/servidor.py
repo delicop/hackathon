@@ -51,13 +51,21 @@ class Puente(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_OPTIONS = atender
 
 
+def codificador_h264():
+    """libx264 si este ffmpeg lo trae; si no, libopenh264 (el de Fedora)."""
+    r = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=True
+    )
+    return "libx264" if " libx264 " in r.stdout else "libopenh264"
+
+
 def sembrar():
     """Deja lista una audiencia con un video de 5 minutos que muestra los segundos."""
     with tempfile.TemporaryDirectory() as carpeta:
         video = Path(carpeta) / "prueba.mp4"
         subprocess.run(
             ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-             "testsrc=size=640x360:rate=5:duration=300", "-c:v", "libopenh264",
+             "testsrc=size=640x360:rate=5:duration=300", "-c:v", codificador_h264(),
              "-b:v", "200k", "-g", "5", "-pix_fmt", "yuv420p",
              "-movflags", "+faststart", str(video)],
             check=True,
@@ -84,11 +92,15 @@ def sembrar():
 
 if __name__ == "__main__":
     entorno.iniciar(PUERTO_S3, HOST, DIRECCION)
+    import buscador_local
+    import modelo_local
     import simulador
     from entradas import api
-    from servicios import almacen, repositorio
+    from servicios import almacen, buscador, modelo, repositorio
 
     api.lanzar_proceso = simulador.lanzar
+    buscador.buscar = buscador_local.buscar
+    modelo.pedir_json = modelo_local.pedir_json
     audiencia = sembrar()
     print(f"API local:          http://{DIRECCION}:{PUERTO}", flush=True)
     print(f"Audiencia de prueba: {audiencia}", flush=True)

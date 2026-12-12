@@ -6,7 +6,6 @@ Demostración: aún no los extrae el modelo (paso B3). Con la API encendida, des
 import json
 import os
 import sys
-import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -17,28 +16,24 @@ os.environ.update(
     BUCKET="audiencias-datos-local", TABLA="audiencias", S3_ESTILO="path",
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from logica.chat import simplificar
 from servicios import almacen, repositorio
 
 PDFS = ["seriec_352_esp.pdf", "alefest.pdf", "alefrep.pdf"]
-
-
-def simple(texto):
-    sin_tildes = unicodedata.normalize("NFD", texto.lower())
-    return " ".join("".join(c for c in sin_tildes if not unicodedata.combining(c)).split())
 
 
 def ubicar(borrador, segmentos):
     """El tiempo sale de la transcripción. Si una cita no existe en ella, falla."""
     texto, limites = "", []
     for s in segmentos:
-        texto += simple(s["texto"]) + " "
+        texto += simplificar(s["texto"]) + " "
         limites.append((len(texto), s))
     hechos = []
     for tipo, resumen, cita in borrador:
-        desde = texto.find(simple(cita))
+        desde = texto.find(simplificar(cita))
         if desde < 0 or len(cita) > 200:
             raise SystemExit(f"Cita no encontrada o muy larga: {cita}")
-        hasta = desde + len(simple(cita)) - 1
+        hasta = desde + len(simplificar(cita)) - 1
         tramo = [next(s for fin, s in limites if p < fin) for p in (desde, hasta)]
         hechos.append(
             {"inicio_seg": int(tramo[0]["inicio"]), "fin_seg": int(tramo[1]["fin"]),

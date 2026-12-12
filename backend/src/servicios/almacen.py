@@ -52,6 +52,10 @@ def descargar(clave, archivo):
     s3.download_fileobj(BUCKET, clave, archivo)
 
 
+def clave_documento(audiencia_id, nombre):
+    return f"documentos/{audiencia_id}/{nombre}"
+
+
 def clave_turnos(audiencia_id):
     return f"transcripciones/{audiencia_id}/turnos.json"
 
