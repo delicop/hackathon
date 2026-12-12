@@ -12,7 +12,7 @@ El backend ya funciona **en local**, sin cuenta de AWS, y tu frontend se puede c
 |---|---|
 | Rutas 1 a 5: crear, procesar, listar, detalle, hechos | Funcionan en local |
 | Ruta 9: `turnos`, la transcripción | Funciona en local. **Es nueva** |
-| Ruta 7: chat | En construcción |
+| Ruta 7: chat | Funciona en local. Falta conectarlo a Bedrock y a la Knowledge Base |
 | Ruta 6: diferencias | Pendiente |
 | Ruta 8: renombrar hablantes (opcional) | Pendiente |
 | Transcribe, Bedrock, Knowledge Base y despliegue | Pendiente: falta configurar la cuenta de AWS |
@@ -21,6 +21,7 @@ El backend ya funciona **en local**, sin cuenta de AWS, y tu frontend se puede c
 
 - **Real:** las rutas, las validaciones, los errores, los enlaces de subida y los estados.
 - **Simulado:** S3 y DynamoDB corren en memoria. Si subes un video, los hechos que salen son inventados y empiezan por `[Simulado]`.
+- **Chat:** responde de verdad sobre la transcripción y los PDF, pero en local usa Claude Code como modelo temporal.
 - **Caso real de muestra:** el tramo de Carvajal, con transcripción hecha con Whisper y 42 hechos redactados a mano a partir de ella. Sirve para ver la pantalla con contenido de verdad; la app todavía no los extrae sola.
 
 ## Lo que cambió en el contrato
@@ -58,6 +59,10 @@ El video, los PDF y la transcripción no están en el repositorio. Pídele a Chr
 uv run --no-project --python 3.12 --with boto3 python local/cargar_real.py ../material
 ```
 
+### Usar el chat
+
+Necesita el comando `claude` (Claude Code) instalado y con tu sesión iniciada, y consume de tu plan. Sin él, la ruta 7 responde `500 ERROR_INTERNO` y lo demás sigue funcionando; para tu pantalla puedes usar el ejemplo del contrato.
+
 ### Ver la pantalla de prueba
 
 `frontend-prueba/` es una pantalla desechable que hicimos para probar la API. **No reemplaza la tuya**, pero muestra cómo usar cada ruta. Desde la raíz:
@@ -74,6 +79,7 @@ Abre `http://localhost:5173`. Si Vite ya usa ese puerto, cambia el número.
 - **Estado:** consulta cada 5 segundos hasta `lista` o `error`. No vuelvas a asignar el `src` del video en cada consulta, porque lo reinicia.
 - **`procesar`:** llamarla dos veces no lanza el proceso dos veces.
 - **Antes de `lista`:** `hechos` y `turnos` responden `409 NO_LISTA`.
+- **Chat:** si no hay información, llega `200` con `citas` vacío; no es un error. Puede tardar más de 20 segundos en preguntas muy generales, así que conviene sugerir preguntas concretas.
 - **Turno actual:** es el último con `inicio_seg` menor o igual al tiempo del video. Entre dos turnos puede haber un hueco de 1 segundo que no es un silencio.
 - **Video del caso:** el comando `-c copy` de la guía puede correr el inicio unos segundos. El `tramo.mp4` de `material/` ya está cortado exacto; usa ese.
 
@@ -102,8 +108,8 @@ frontend/            la tuya (por crear)
 
 ## Lo que sigue
 
-1. Terminar el chat (ruta 7) en local.
-2. Configurar AWS y probar Transcribe y Bedrock con el tramo real.
+1. Configurar AWS y probar Transcribe y Bedrock con el tramo real.
+2. Que la app extraiga los hechos sola.
 3. Desplegar la API y pasarte la URL pública (Parada conjunta 1).
 4. Diferencias contra los documentos (ruta 6).
 
