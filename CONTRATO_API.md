@@ -1,0 +1,221 @@
+# CONTRATO_API.md — lo único que comparten backend y frontend
+
+Este archivo es la frontera entre los dos. Christian (backend) lo implementa tal cual. Alejandro (frontend) lo consume tal cual. Mientras el contrato no cambie, ninguno necesita ver el código del otro.
+
+**Regla de cambios:** nadie cambia una ruta, un campo o un nombre por su cuenta. Primero se edita este archivo, se avisa al otro, y solo después se cambia el código. Si un asistente de IA propone cambiar el contrato, se detiene y pregunta.
+
+## Generalidades
+
+- URL base: `https://{api-id}.execute-api.{region}.amazonaws.com` (Christian la entrega en la Parada conjunta 1).
+- Todo es JSON, en UTF-8. Nombres de campos en español, minúsculas con guion bajo.
+- Tiempos siempre en **segundos enteros desde el inicio del archivo de video subido** (`inicio_seg`). El frontend los convierte a `hh:mm:ss`.
+- CORS abierto (`*`) durante el hackathon. Sin autenticación: es una demo.
+- Los identificadores son texto opaco. El frontend no los interpreta.
+
+## Estados de una audiencia
+
+`creada` → `transcribiendo` → `extrayendo` → `indexando` → `lista`
+
+En cualquier punto puede pasar a `error`. El frontend consulta el estado cada 5 segundos hasta que sea `lista` o `error`.
+
+## Formato de error (todas las rutas)
+
+```json
+{ "error": { "codigo": "NO_ENCONTRADA", "mensaje": "La audiencia no existe" } }
+```
+
+| HTTP | codigo | Cuándo |
+|---|---|---|
+| 400 | `SOLICITUD_INVALIDA` | Falta un campo o tiene mal formato |
+| 404 | `NO_ENCONTRADA` | El id no existe |
+| 409 | `NO_LISTA` | Se pidió algo que requiere estado `lista` |
+| 500 | `ERROR_INTERNO` | Cualquier otra falla |
+
+## Rutas
+
+### 1. `POST /audiencias` — crear y pedir enlaces de subida
+
+Solicitud:
+
+```json
+{
+  "titulo": "Caso Carvajal Carvajal vs. Colombia - testigo 1",
+  "video": { "nombre": "tramo.mp4", "tipo": "video/mp4" },
+  "documentos": [
+    { "nombre": "sentencia.pdf" },
+    { "nombre": "alegatos_estado.pdf" }
+  ],
+  "desfase_seg": 926
+}
+```
+
+`desfase_seg` es opcional (por defecto 0). Sirve cuando el video subido es un recorte: es el segundo del video original en que empieza el recorte. El frontend puede mostrar el minuto original sumándolo.
+
+Respuesta `201`:
+
+```json
+{
+  "audiencia_id": "aud_8f3k2",
+  "subida_video": {
+    "url": "https://...enlace-firmado...",
+    "metodo": "PUT",
+    "encabezados": { "Content-Type": "video/mp4" }
+  },
+  "subida_documentos": [
+    { "nombre": "sentencia.pdf", "url": "https://...", "metodo": "PUT",
+      "encabezados": { "Content-Type": "application/pdf" } }
+  ]
+}
+```
+
+El frontend sube cada archivo directo a S3 con `PUT` a esa `url`, enviando exactamente esos encabezados. Los enlaces vencen en 1 hora.
+
+### 2. `POST /audiencias/{id}/procesar` — arrancar el análisis
+
+Se llama una sola vez, cuando terminaron todas las subidas. Sin cuerpo.
+
+Respuesta `202`:
+
+```json
+{ "audiencia_id": "aud_8f3k2", "estado": "transcribiendo" }
+```
+
+### 3. `GET /audiencias` — listar
+
+Respuesta `200`:
+
+```json
+{
+  "audiencias": [
+    { "audiencia_id": "aud_8f3k2", "titulo": "Caso Carvajal...", "estado": "lista",
+      "creada_en": "2026-12-12T15:04:00Z" }
+  ]
+}
+```
+
+### 4. `GET /audiencias/{id}` — detalle y estado
+
+Respuesta `200`:
+
+```json
+{
+  "audiencia_id": "aud_8f3k2",
+  "titulo": "Caso Carvajal Carvajal vs. Colombia - testigo 1",
+  "estado": "lista",
+  "mensaje_error": null,
+  "creada_en": "2026-12-12T15:04:00Z",
+  "duracion_seg": 2062,
+  "desfase_seg": 926,
+  "video_url": "https://...enlace-firmado-de-lectura...",
+  "hablantes": [
+    { "hablante_id": "spk_0", "nombre": "Hablante 1" },
+    { "hablante_id": "spk_1", "nombre": "Hablante 2" }
+  ],
+  "documentos": [ { "nombre": "sentencia.pdf" }, { "nombre": "alegatos_estado.pdf" } ],
+  "totales": { "hechos": 42, "diferencias": 5 }
+}
+```
+
+- `video_url` vence en 1 hora; si el reproductor falla, el frontend vuelve a pedir esta ruta.
+- Antes de `lista`, `duracion_seg`, `hablantes` y `totales` pueden venir en `null`.
+
+### 5. `GET /audiencias/{id}/hechos` — línea de tiempo
+
+Requiere estado `lista`. Vienen ordenados por `inicio_seg`.
+
+```json
+{
+  "hechos": [
+    {
+      "hecho_id": "h_0007",
+      "inicio_seg": 312,
+      "fin_seg": 340,
+      "hablante_id": "spk_1",
+      "tipo": "afirmacion",
+      "texto": "La testigo dice que presentó la denuncia el mismo día de los hechos.",
+      "cita": "yo fui ese mismo día a poner la denuncia"
+    }
+  ]
+}
+```
+
+`tipo` solo puede ser: `hecho` (algo que pasó, con fecha o lugar), `afirmacion` (algo que el hablante sostiene), `admision` (algo que reconoce al ser preguntado).
+
+`texto` es el resumen en una frase. `cita` son palabras textuales de la transcripción, de máximo 200 caracteres.
+
+### 6. `GET /audiencias/{id}/diferencias` — puntos a revisar contra los documentos
+
+Requiere estado `lista`.
+
+```json
+{
+  "diferencias": [
+    {
+      "diferencia_id": "d_0002",
+      "hecho_id": "h_0007",
+      "inicio_seg": 312,
+      "hablante_id": "spk_1",
+      "resultado": "difiere",
+      "dicho_en_audiencia": "Presentó la denuncia el mismo día de los hechos.",
+      "dice_el_documento": "El documento ubica la denuncia varios días después.",
+      "documento": "sentencia.pdf",
+      "pagina": 14,
+      "explicacion": "Las fechas de la denuncia no coinciden."
+    }
+  ]
+}
+```
+
+- `resultado` solo puede ser `difiere` (el documento dice otra cosa) o `no_aparece` (el documento no lo menciona).
+- `pagina` puede ser `null` si no se pudo determinar.
+- En pantalla esto se llama **"Diferencias a revisar"**. Nunca "contradicción", "mentira" ni "falso".
+
+### 7. `POST /audiencias/{id}/preguntas` — chat
+
+Requiere estado `lista`. Responde en menos de 25 segundos.
+
+Solicitud:
+
+```json
+{ "pregunta": "¿Qué dijo la testigo sobre las amenazas?" }
+```
+
+Respuesta `200`:
+
+```json
+{
+  "respuesta": "La testigo relató que ... [1] y que ... [2].",
+  "citas": [
+    { "numero": 1, "fuente": "video", "inicio_seg": 845,
+      "texto": "fragmento textual de la transcripción",
+      "documento": null, "pagina": null },
+    { "numero": 2, "fuente": "documento", "inicio_seg": null,
+      "texto": "fragmento textual del PDF",
+      "documento": "sentencia.pdf", "pagina": 22 }
+  ]
+}
+```
+
+- Las marcas `[1]`, `[2]` dentro de `respuesta` corresponden a `citas[].numero`.
+- Si no hay información suficiente, `respuesta` lo dice y `citas` viene vacío. El backend no inventa.
+
+### 8. (Opcional, solo si sobra tiempo) `PUT /audiencias/{id}/hablantes`
+
+Para cambiar "Hablante 1" por "Testigo", "Juez", etc.
+
+```json
+{ "hablantes": [ { "hablante_id": "spk_0", "nombre": "Representante de las víctimas" } ] }
+```
+
+Respuesta `200`: la misma lista ya actualizada.
+
+## Paradas conjuntas (los dos al tiempo)
+
+| Parada | Cuándo | Qué se prueba juntos | Queda aprobado si |
+|---|---|---|---|
+| **Conjunta 1** | Sábado en la noche | Rutas 1 a 5 reales contra el frontend | La línea de tiempo real se ve y el clic salta al minuto correcto |
+| **Conjunta 2** | Domingo al mediodía | Ruta 7 (chat) | Tres preguntas reales responden con citas que abren el minuto correcto |
+| **Conjunta 3** | Domingo en la noche | Ruta 6 y flujo completo desde subir | Un video nuevo pasa de subir a `lista` sin tocar la consola de AWS |
+| **Congelado** | Lunes 12 m. | Nada nuevo | Solo se corrigen errores que rompan la demo |
+
+Hasta cada parada conjunta, el frontend trabaja con datos de prueba que copian exactamente los ejemplos de este archivo.

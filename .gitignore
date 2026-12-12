@@ -1,0 +1,23 @@
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+*.pem
+samconfig.toml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# AWS SAM
+.aws-sam/
+
+# Frontend
+node_modules/
+dist/
+
+# Material del caso (va en S3, no en git)
+*.mp4
+*.pdf
