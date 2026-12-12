@@ -37,16 +37,28 @@
           <div class="en-vivo-cabecera"><span id="en-vivo-minuto" class="tiempo"></span> <strong id="en-vivo-hablante"></strong></div>
           <div id="en-vivo-texto"></div>
         </div>
-        <div class="listas">
-          <div>
-            <h3>Hechos</h3>
-            <ul id="lista-hechos" class="desplazable"></ul>
-          </div>
-          <div>
-            <h3>Transcripción</h3>
-            <p id="estado-turnos"></p>
-            <ul id="lista-turnos" class="desplazable"></ul>
-          </div>
+        <div id="pestanas">
+          <button type="button" data-pestana="hechos" class="activa">Hechos</button>
+          <button type="button" data-pestana="turnos">Transcripción</button>
+          <button type="button" data-pestana="chat" id="pestana-chat" hidden>Preguntar</button>
+        </div>
+        <div id="panel-hechos" class="panel">
+          <ul id="lista-hechos" class="desplazable"></ul>
+        </div>
+        <div id="panel-turnos" class="panel" hidden>
+          <p id="estado-turnos"></p>
+          <ul id="lista-turnos" class="desplazable"></ul>
+        </div>
+        <div id="panel-chat" class="panel" hidden>
+          <h3>Preguntar sobre el caso</h3>
+          <div id="sugerencias"></div>
+          <div id="chat-mensajes" class="desplazable"></div>
+          <form id="form-chat">
+            <input type="text" id="campo-pregunta" placeholder="Escriba su pregunta" autocomplete="off">
+            <button type="submit" id="btn-preguntar">Preguntar</button>
+          </form>
+          <p id="chat-estado"></p>
+          <p class="nota">Respuestas generadas con IA a partir de esta audiencia y sus documentos. Verifique cada punto contra la fuente.</p>
         </div>
       </div>
       <p id="detalle-vacio">Elige una audiencia de la lista.</p>

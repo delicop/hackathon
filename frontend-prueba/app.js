@@ -36,6 +36,7 @@ const listarAudiencias = () => pedirJson("GET", "/audiencias");
 const obtenerAudiencia = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id));
 const obtenerHechos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/hechos");
 const obtenerTurnos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/turnos");
+const preguntarAudiencia = (id, pregunta) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta });
 const crearAudiencia = (cuerpo) => pedirJson("POST", "/audiencias", cuerpo);
 const procesarAudiencia = (id) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/procesar");
 
@@ -94,6 +95,9 @@ function pintarEstado(audiencia) {
   $("detalle").hidden = false;
   $("detalle-titulo").textContent = audiencia.titulo;
   $("detalle-estado").textContent = audiencia.estado;
+  const hayChat = audiencia.estado === "lista";
+  $("pestana-chat").hidden = !hayChat;
+  if (!hayChat && pestanaActiva() === "chat") mostrarPestana("hechos");
   const caja = $("detalle-error");
   caja.textContent = audiencia.mensaje_error ? "Mensaje de error: " + audiencia.mensaje_error : "";
   caja.hidden = !audiencia.mensaje_error;
@@ -197,12 +201,16 @@ function crearSeguidor(ul, items, elementos, clave, alCambiar) {
     estado.pausadoHasta = Date.now() + PAUSA_MANUAL_MS;
   }, { passive: true });
   function centrar(li) {
+    if (ul.clientHeight === 0) return; // lista oculta: mide 0
     const objetivo = Math.max(0, Math.round(li.offsetTop - (ul.clientHeight - li.offsetHeight) / 2));
     if (objetivo === Math.round(ul.scrollTop)) return;
     estado.movimientoPropio = true;
     ul.scrollTop = objetivo;
   }
-  return function actualizar(t) {
+  // Al volver a mostrar la lista se fuerza un nuevo recentrado.
+  actualizar.reiniciar = () => { estado.clave = null; estado.pausadoHasta = 0; };
+  return actualizar;
+  function actualizar(t) {
     const indice = buscarActual(items, t);
     const nueva = clave(indice, t);
     if (nueva === estado.clave) return;
@@ -214,10 +222,24 @@ function crearSeguidor(ul, items, elementos, clave, alCambiar) {
     }
     if (indice >= 0 && Date.now() >= estado.pausadoHasta) centrar(elementos[indice]);
     if (alCambiar) alCambiar(indice, t);
-  };
+  }
 }
 
 let seguidores = [];
+
+// ---------------------------------------------------------------
+// Pestañas
+// ---------------------------------------------------------------
+function mostrarPestana(nombre) {
+  for (const b of document.querySelectorAll("#pestanas button")) b.classList.toggle("activa", b.dataset.pestana === nombre);
+  for (const p of document.querySelectorAll(".panel")) p.hidden = p.id !== "panel-" + nombre;
+  for (const s of seguidores) s.reiniciar();
+  actualizarSeguimiento();
+}
+
+function pestanaActiva() {
+  return document.querySelector("#pestanas button.activa").dataset.pestana;
+}
 
 function actualizarSeguimiento() {
   const t = $("video").currentTime;
@@ -251,6 +273,9 @@ async function abrirAudiencia(id) {
   $("video").removeAttribute("src");
   $("video").load();
   limpiarSeguimiento();
+  limpiarChat();
+  mostrarPestana("hechos");
+  $("pestana-chat").hidden = true;
   mostrarError("");
   refrescarLista();
   await consultarEstado(id);
@@ -311,6 +336,119 @@ async function refrescarLista() {
 }
 
 // ---------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------
+const PREGUNTAS_SUGERIDAS = [
+  "¿De qué trata esta audiencia?",
+  "¿Qué hechos con fecha o lugar se mencionan?",
+  "¿Qué reconoce o admite cada hablante?",
+];
+let generacionChat = 0; // cambia al cambiar de audiencia: descarta respuestas viejas
+
+function limpiarChat() {
+  generacionChat++;
+  $("chat-mensajes").replaceChildren();
+  $("chat-estado").textContent = "";
+  $("campo-pregunta").value = "";
+  $("btn-preguntar").disabled = false;
+}
+
+function agregarMensaje(clase, ...contenido) {
+  const caja = $("chat-mensajes");
+  const div = crearElemento("div", "mensaje " + clase);
+  div.append(...contenido);
+  caja.append(div);
+  caja.scrollTop = caja.scrollHeight;
+  return div;
+}
+
+function describirCita(cita) {
+  if (cita.fuente === "video") return "Video " + formatoTiempo(cita.inicio_seg);
+  let t = "Documento " + cita.documento;
+  if (cita.pagina !== null && cita.pagina !== undefined) t += ", página " + cita.pagina;
+  return t;
+}
+
+// Video: salta. Documento: muestra nombre, página y fragmento en la caja de fuente.
+function activarCita(cita, cajaFuente) {
+  if (cita.fuente === "video") { saltarA(cita.inicio_seg); return; }
+  cajaFuente.replaceChildren(crearElemento("strong", "", describirCita(cita) + ": "), cita.texto);
+  cajaFuente.hidden = false;
+}
+
+function pintarRespuesta(datos) {
+  const citas = datos.citas || [];
+  const fuente = crearElemento("div", "fuente");
+  fuente.hidden = true;
+  const texto = crearElemento("div");
+  // Cada marca [n] con cita es un botón; sin cita queda como texto.
+  for (const trozo of datos.respuesta.split(/(\[\d+\])/)) {
+    const m = /^\[(\d+)\]$/.exec(trozo);
+    const cita = m && citas.find((c) => c.numero === Number(m[1]));
+    if (cita) {
+      const b = crearElemento("button", "marca", trozo);
+      b.type = "button";
+      b.addEventListener("click", () => activarCita(cita, fuente));
+      texto.append(b);
+    } else {
+      texto.append(trozo);
+    }
+  }
+  const lista = crearElemento("ul", "citas");
+  for (const cita of citas) {
+    const li = crearElemento("li");
+    const b = crearElemento("button", "marca", "[" + cita.numero + "]");
+    b.type = "button";
+    b.addEventListener("click", () => activarCita(cita, fuente));
+    li.append(b, " ", crearElemento("strong", "", describirCita(cita)), ": " + cita.texto);
+    lista.append(li);
+  }
+  agregarMensaje("respuesta", texto, lista, fuente);
+}
+
+async function enviarPregunta(pregunta, repetir) {
+  const id = idAbierto;
+  const generacion = generacionChat;
+  if (!repetir) agregarMensaje("pregunta", pregunta);
+  $("btn-preguntar").disabled = true;
+  $("chat-estado").textContent = "Buscando en la audiencia...";
+  try {
+    const datos = await preguntarAudiencia(id, pregunta);
+    if (generacion !== generacionChat) return;
+    pintarRespuesta(datos);
+  } catch (e) {
+    if (generacion !== generacionChat) return;
+    const reintentar = crearElemento("button", "", "Reintentar");
+    reintentar.type = "button";
+    const caja = agregarMensaje("error", e.message, " ", reintentar);
+    reintentar.addEventListener("click", () => { caja.remove(); enviarPregunta(pregunta, true); });
+  }
+  if (generacion === generacionChat) {
+    $("btn-preguntar").disabled = false;
+    $("chat-estado").textContent = "";
+  }
+}
+
+function manejarPregunta(evento) {
+  evento.preventDefault();
+  const pregunta = $("campo-pregunta").value.trim();
+  if (!pregunta || $("btn-preguntar").disabled || !idAbierto) return;
+  $("campo-pregunta").value = "";
+  enviarPregunta(pregunta, false);
+}
+
+function pintarSugerencias() {
+  for (const texto of PREGUNTAS_SUGERIDAS) {
+    const b = crearElemento("button", "", texto);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      if (idAbierto && !$("btn-preguntar").disabled) enviarPregunta(texto, false);
+    });
+    $("sugerencias").append(b);
+  }
+}
+
+// ---------------------------------------------------------------
 // Flujo: subir
 // ---------------------------------------------------------------
 async function manejarSubida(evento) {
@@ -366,4 +504,7 @@ $("api-base").textContent = URL_BASE_API;
 for (const ev of ["timeupdate", "seeked", "loadedmetadata"]) $("video").addEventListener(ev, actualizarSeguimiento);
 $("btn-refrescar").addEventListener("click", refrescarLista);
 $("form-subir").addEventListener("submit", manejarSubida);
+$("form-chat").addEventListener("submit", manejarPregunta);
+for (const b of document.querySelectorAll("#pestanas button")) b.addEventListener("click", () => mostrarPestana(b.dataset.pestana));
+pintarSugerencias();
 refrescarLista();

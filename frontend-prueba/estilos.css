@@ -1,4 +1,4 @@
-body { font-family: sans-serif; margin: 1rem; max-width: 1200px; }
+body { font-family: sans-serif; margin: 0.5rem 1rem; max-width: 1200px; }
 small { font-size: 0.6em; color: #666; font-weight: normal; }
 .columnas { display: flex; gap: 2rem; flex-wrap: wrap; }
 .columnas > section { flex: 1 1 400px; min-width: 0; }
@@ -14,14 +14,36 @@ li.hecho:hover { background: #f5f5dc; }
 .tiempo { font-family: monospace; font-weight: bold; }
 .tipo { font-size: 0.8em; background: #eee; padding: 0 0.3em; }
 .cita { color: #555; font-style: italic; display: block; }
-video { width: 100%; max-height: 240px; background: #000; }
+video { width: 100%; max-height: 26vh; background: #000; }
 
-.columnas > section + section { position: sticky; top: 0; align-self: flex-start; max-height: 100vh; overflow-y: auto; background: #fff; }
-.desplazable { max-height: 38vh; overflow-y: auto; position: relative; margin: 0; }
-.listas { display: flex; gap: 1rem; flex-wrap: wrap; }
-.listas > div { flex: 1 1 280px; min-width: 0; }
+.columnas > section + section { position: sticky; top: 0; align-self: flex-start; height: calc(100vh - 3rem); display: flex; flex-direction: column; background: #fff; }
+#detalle { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#detalle[hidden] { display: none; }
+#detalle > p, #detalle > h3, .columnas > section + section > h2 { margin: 0.2rem 0; }
+.panel { flex: 1; min-height: 0; flex-direction: column; }
+.panel:not([hidden]) { display: flex; }
+.desplazable { flex: 1; min-height: 0; max-height: none; overflow-y: auto; position: relative; margin: 0; }
 li.turno { cursor: pointer; border-bottom: 1px solid #ddd; padding: 0.3rem; }
 li.actual { background: #fff3a0; border-left: 4px solid #e69500; }
 #en-vivo { background: #1d2b3a; color: #fff; padding: 0.6rem; margin-top: 0.3rem; min-height: 4.5em; }
 #en-vivo-texto { font-size: 1.2em; margin-top: 0.3rem; }
 #en-vivo.silencio { opacity: 0.45; }
+
+#pestanas { margin-top: 0.4rem; }
+#pestanas button { padding: 0.3rem 0.8rem; border: 1px solid #999; background: #eee; cursor: pointer; }
+#pestanas button.activa { background: #1d2b3a; color: #fff; }
+.panel h3 { margin: 0.3rem 0; }
+#chat-mensajes { border: 1px solid #ccc; padding: 0.3rem; }
+.mensaje { margin-bottom: 0.5rem; padding: 0.3rem; }
+.mensaje.pregunta { background: #e8f0fe; }
+.mensaje.respuesta { background: #f3f3f3; }
+.mensaje.error { background: #fde8e8; color: #900; }
+.marca { font: inherit; cursor: pointer; border: 1px solid #1d2b3a; background: #fff; border-radius: 3px; padding: 0 0.25em; margin: 0 0.1em; }
+.citas { margin: 0.3rem 0 0; font-size: 0.9em; }
+.citas li { padding: 0.15rem 0; }
+.fuente { margin-top: 0.3rem; padding: 0.3rem; background: #fff3a0; font-size: 0.9em; }
+.nota { font-size: 0.75em; color: #555; margin: 0.3rem 0 0; }
+#sugerencias button { margin: 0 0.3rem 0.3rem 0; font-size: 0.85em; cursor: pointer; }
+#form-chat { display: flex; gap: 0.3rem; margin-top: 0.3rem; }
+#form-chat input { flex: 1; }
+h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
