@@ -72,3 +72,34 @@ def mejores(fragmentos, pregunta, k1=1.5, b=0.75):
                 puntajes[i] += peso * c[p] * (k1 + 1) / (c[p] + largo)
     orden = sorted(range(len(fragmentos)), key=lambda i: -puntajes[i])[:MAXIMO_POR_FUENTE]
     return [fragmentos[i] for i in orden if puntajes[i] > 0]
+
+
+TROZO_LETRAS = 1500  # una página entera diluye la búsqueda y alarga el mensaje al modelo
+PASO_LETRAS = 1100  # los trozos se pisan, para que una frase no quede partida en dos
+
+
+def trozos_de_paginas(paginas, largo=TROZO_LETRAS, paso=PASO_LETRAS):
+    """Parte cada página en trozos que se pisan, cortando entre palabras."""
+    trozos = []
+    for p in paginas:
+        texto = p["texto"]
+        desde = 0
+        while desde < len(texto):
+            hasta = min(len(texto), desde + largo)
+            if hasta < len(texto):
+                espacio = texto.rfind(" ", desde + paso, hasta)
+                hasta = espacio if espacio > 0 else hasta
+            trozo = texto[desde:hasta].strip()
+            if trozo:
+                trozos.append({"fuente": "documento", "inicio_seg": None, "texto": trozo,
+                               "documento": p["documento"], "pagina": p["pagina"]})
+            if hasta >= len(texto):
+                break
+            siguiente = texto.find(" ", desde + paso - (largo - paso) // 2)
+            desde = siguiente + 1 if desde < siguiente < hasta else hasta
+    return trozos
+
+
+def cercanos_en_documentos(texto, trozos, cuantos=3):
+    """Los `cuantos` trozos de documentos más parecidos a `texto` (ya partidos con trozos_de_paginas)."""
+    return mejores(trozos, texto)[:cuantos]

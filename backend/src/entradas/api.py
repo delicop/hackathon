@@ -176,6 +176,16 @@ def hechos(evento, audiencia_id):
     return responder(200, {"hechos": [{c: f[c] for c in campos} for f in filas]})
 
 
+def diferencias(evento, audiencia_id):
+    exigir_lista(audiencia_id)
+    campos = (
+        "diferencia_id", "hecho_id", "inicio_seg", "hablante_id", "resultado",
+        "dicho_en_audiencia", "dice_el_documento", "documento", "pagina", "explicacion",
+    )
+    filas = repositorio.leer_diferencias(audiencia_id)
+    return responder(200, {"diferencias": [{c: f.get(c) for c in campos} for f in filas]})
+
+
 def turnos(evento, audiencia_id):
     exigir_lista(audiencia_id)
     campos = ("inicio_seg", "fin_seg", "hablante_id", "texto")
@@ -220,6 +230,7 @@ RUTAS = [
     ("POST", r"/audiencias/([^/]+)/procesar", procesar),
     ("GET", r"/audiencias/([^/]+)", detalle),
     ("GET", r"/audiencias/([^/]+)/hechos", hechos),
+    ("GET", r"/audiencias/([^/]+)/diferencias", diferencias),
     ("GET", r"/audiencias/([^/]+)/turnos", turnos),
     ("POST", r"/audiencias/([^/]+)/preguntas", preguntar),
     ("GET", r"/audiencias/([^/]+)/enfoque", ver_enfoque),

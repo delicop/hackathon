@@ -17,6 +17,11 @@ def primeras_paginas(audiencia_id, cuantas=2):
     return [p for p in _paginas(audiencia_id) if p["pagina"] <= cuantas]
 
 
+def todas_las_paginas(audiencia_id):
+    """[{documento, pagina, texto}] de todos los documentos de la audiencia."""
+    return _paginas(audiencia_id)
+
+
 def _paginas(audiencia_id):
     return [
         {"documento": d["nombre"], "pagina": n, "texto": texto}

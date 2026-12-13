@@ -6,8 +6,8 @@ la audiencia en `lista`. Cualquier falla la deja en `error` con un mensaje enten
 import time
 
 from entradas.api import calcular_enfoque
-from logica import hechos, normalizar
-from servicios import almacen, documentos, modelo, repositorio, transcriptor
+from logica import diferencias, hechos, normalizar
+from servicios import almacen, buscador, documentos, modelo, repositorio, transcriptor
 
 
 class FallaEntendible(Exception):
@@ -15,6 +15,8 @@ class FallaEntendible(Exception):
 
 
 def handler(evento, contexto=None):
+    if "recalcular_diferencias" in evento:
+        return recalcular_diferencias(evento["recalcular_diferencias"])
     detalle = evento.get("detail") or {}
     audiencia_id = detalle.get("TranscriptionJobName", "")
     meta = repositorio.leer_meta(audiencia_id) if audiencia_id.startswith("aud_") else None
@@ -63,6 +65,8 @@ def procesar(meta):
 
     paginas = documentos.preparar(audiencia_id, [d["nombre"] for d in meta["documentos"]])
     avance(f"{paginas} páginas de documentos")
+    calcular_diferencias(audiencia_id, resultado["hechos"])
+    avance("diferencias")
     try:
         calcular_enfoque(repositorio.leer_meta(audiencia_id))
         avance("enfoque")
@@ -70,3 +74,30 @@ def procesar(meta):
         print(f"Procesar {audiencia_id}: no se pudo calcular el enfoque: {e!r}")
     repositorio.cambiar_estado(meta, "lista")
     avance("lista")
+
+
+def calcular_diferencias(audiencia_id, lista_de_hechos):
+    """Si falla, la audiencia igual queda lista, sin diferencias (la ruta 6 devuelve [])."""
+    try:
+        r = diferencias.calcular(
+            lista_de_hechos, buscador.todas_las_paginas(audiencia_id), modelo.pedir_json
+        )
+    except Exception as e:
+        print(f"Procesar {audiencia_id}: no se pudieron calcular las diferencias: {e!r}")
+        return None
+    repositorio.guardar_diferencias(audiencia_id, r["diferencias"])
+    print(f"Procesar {audiencia_id}: {len(r['diferencias'])} diferencias de {r['revisados']} "
+          f"hechos revisados; descartadas {r['descartados']}")
+    return r
+
+
+def recalcular_diferencias(audiencia_id):
+    """Invocación manual (local/diferencias_aws.py --lambda): sin volver a transcribir."""
+    meta = repositorio.leer_meta(audiencia_id)
+    if not meta or meta["estado"] != "lista":
+        return {"error": f"{audiencia_id} no existe o no está lista"}
+    r = calcular_diferencias(audiencia_id, repositorio.leer_hechos(audiencia_id))
+    if r is None:
+        return {"error": "falló el cálculo; ver los logs"}
+    return {"diferencias": len(r["diferencias"]), "revisados": r["revisados"],
+            "descartados": r["descartados"]}

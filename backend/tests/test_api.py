@@ -412,3 +412,89 @@ def test_modelo_elige_proveedor_y_lee_la_clave_del_secreto(monkeypatch):
     monkeypatch.setenv("MODELO_PROVEEDOR", "otro")
     with pytest.raises(RuntimeError, match="bedrock o anthropic"):
         modelo.pedir_json("s", "m", {}, 10)
+
+
+# --- Ruta 6: diferencias ---------------------------------------------------------------
+
+from logica import diferencias as logica_diferencias
+
+DIFERENCIA = {
+    "diferencia_id": "d_0001", "hecho_id": "h_0007", "inicio_seg": 312, "hablante_id": "spk_1",
+    "resultado": "difiere", "dicho_en_audiencia": "Presentó la denuncia el mismo día.",
+    "dice_el_documento": 'El documento dice: "la denuncia se presentó días después"',
+    "documento": "sentencia.pdf", "pagina": 14, "explicacion": "Las fechas de la denuncia no coinciden.",
+}
+
+
+def test_diferencias_forma_orden_y_totales(ruta_lista, solicitud):
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    segunda = {**DIFERENCIA, "diferencia_id": "d_0002", "inicio_seg": 5, "resultado": "no_aparece",
+               "pagina": None}
+    repositorio.guardar_diferencias(audiencia_id, [DIFERENCIA, segunda])
+    assert llamar("GET", ruta_lista + "/diferencias") == (200, {"diferencias": [segunda, DIFERENCIA]})
+    assert llamar("GET", ruta_lista)[1]["totales"] == {"hechos": 0, "diferencias": 2}
+    # Calcular de nuevo reemplaza, no acumula.
+    repositorio.guardar_diferencias(audiencia_id, [DIFERENCIA])
+    assert llamar("GET", ruta_lista + "/diferencias")[1]["diferencias"] == [DIFERENCIA]
+    repositorio.guardar_diferencias(audiencia_id, [])
+    assert llamar("GET", ruta_lista + "/diferencias") == (200, {"diferencias": []})
+
+    assert llamar("GET", "/audiencias/nada/diferencias")[0] == 404
+    sin_procesar = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
+    http, r = llamar("GET", f"/audiencias/{sin_procesar}/diferencias")
+    assert (http, r["error"]["codigo"]) == (409, "NO_LISTA")
+
+
+def test_procesar_calcula_diferencias_y_si_fallan_igual_queda_lista(transcribiendo, monkeypatch, solicitud, lanzados):
+    almacen.guardar_json(almacen.clave_crudo(transcribiendo), crudo_de_transcribe(
+        ("spk_0", "¿Cuándo lo amenazaron?"),
+        ("spk_1", "Las amenazas empezaron en mayo de 2001"),
+    ))
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        propiedades = esquema["properties"]
+        if "hechos" in propiedades:
+            return {"hechos": [{"tipo": "afirmacion", "texto": "La declarante dice que las amenazas empezaron en mayo de 2001.",
+                                "cita": "Las amenazas empezaron en mayo de 2001"}]}
+        if "resultado" in propiedades:
+            assert "Sentencia sobre amenazas" in mensaje
+            return {"resultado": "no_lo_menciona", "fragmento": 0, "cita_documento": "",
+                    "quien_lo_sostiene": "el_documento", "atribucion": "", "punto": "otro",
+                    "explicacion": "", "dato_clave": "mayo de 2001"}
+        return {"area": "penal", "area_nombre": "Penal", "preguntas": ["¿Qué amenazas hubo?"]}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    entradas.procesar.handler(aviso(transcribiendo))
+    ruta = f"/audiencias/{transcribiendo}"
+    detalle = llamar("GET", ruta)[1]
+    assert (detalle["estado"], detalle["totales"]) == ("lista", {"hechos": 1, "diferencias": 1})
+    (d,) = llamar("GET", ruta + "/diferencias")[1]["diferencias"]
+    assert (d["resultado"], d["hecho_id"], d["documento"], d["pagina"]) == (
+        "no_aparece", "h_0001", "sentencia.pdf", None)
+
+    # Si el cálculo de diferencias se cae, la audiencia igual queda lista y sin diferencias.
+    otra = llamar("POST", "/audiencias", solicitud)[1]
+    subir(otra["subida_video"], b"video")
+    subir(otra["subida_documentos"][0], pdf_de_prueba("Sentencia sobre amenazas"))
+    otra = otra["audiencia_id"]
+    assert llamar("POST", f"/audiencias/{otra}/procesar")[0] == 202
+    almacen.guardar_json(almacen.clave_crudo(otra), crudo_de_transcribe(("spk_1", "Las amenazas empezaron en mayo de 2001")))
+
+    def se_cae(*a, **k):
+        raise ValueError("falla inesperada")
+
+    monkeypatch.setattr(logica_diferencias, "calcular", se_cae)
+    entradas.procesar.handler(aviso(otra))
+    detalle = llamar("GET", f"/audiencias/{otra}")[1]
+    assert (detalle["estado"], detalle["totales"]["diferencias"]) == ("lista", 0)
+    assert llamar("GET", f"/audiencias/{otra}/diferencias") == (200, {"diferencias": []})
+
+
+def test_recalcular_diferencias_sin_transcribir(ruta_lista, monkeypatch):
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    monkeypatch.setattr(logica_diferencias, "calcular",
+                        lambda h, p, m: {"diferencias": [DIFERENCIA], "revisados": 3, "descartados": {}})
+    r = entradas.procesar.handler({"recalcular_diferencias": audiencia_id})
+    assert r == {"diferencias": 1, "revisados": 3, "descartados": {}}
+    assert llamar("GET", ruta_lista + "/diferencias")[1]["diferencias"] == [DIFERENCIA]
+    assert "error" in entradas.procesar.handler({"recalcular_diferencias": "nada"})

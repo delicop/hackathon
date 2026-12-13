@@ -117,6 +117,24 @@ def leer_hechos(audiencia_id):
     return consultar(particion(audiencia_id), "HECHO#")
 
 
+def guardar_diferencias(audiencia_id, diferencias):
+    """Reemplaza las anteriores: calcular de nuevo no debe dejar diferencias viejas."""
+    pk = particion(audiencia_id)
+    nuevas = {f"DIF#{d['inicio_seg']:06d}#{d['diferencia_id']}": d for d in diferencias}
+    with tabla.batch_writer() as lote:
+        # Un mismo lote no admite borrar y escribir la misma clave.
+        for vieja in consultar(pk, "DIF#"):
+            if vieja["sk"] not in nuevas:
+                lote.delete_item(Key={"pk": pk, "sk": vieja["sk"]})
+        for sk, d in nuevas.items():
+            lote.put_item(Item={"pk": pk, "sk": sk, **d})
+
+
+def leer_diferencias(audiencia_id):
+    """Ordenadas por tiempo, como los hechos."""
+    return consultar(particion(audiencia_id), "DIF#")
+
+
 def contar_totales(audiencia_id):
     return {
         "hechos": len(leer_hechos(audiencia_id)),
