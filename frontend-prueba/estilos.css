@@ -70,3 +70,9 @@ h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
 }
 #estado-turnos:empty { display: none; }
 #estado-turnos { margin: 0.2rem 0; }
+
+.etiqueta { background: #1d2b3a; color: #fff; padding: 0.1rem 0.5rem; border-radius: 0.8rem; font-size: 0.85em; margin-left: 0.5rem; }
+.aviso { font-size: 0.85em; color: #666; font-style: italic; margin-bottom: 0.2rem; }
+#sugerencias { max-height: 22vh; overflow-y: auto; }
+#sugerencias button { display: block; width: 100%; text-align: left; white-space: normal; margin: 0 0 0.25rem; }
+#enfoque-estado:empty { display: none; }

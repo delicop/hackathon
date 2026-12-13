@@ -37,6 +37,7 @@ const obtenerAudiencia = (id) => pedirJson("GET", "/audiencias/" + encodeURIComp
 const obtenerHechos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/hechos");
 const obtenerTurnos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/turnos");
 const preguntarAudiencia = (id, pregunta) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta });
+const obtenerEnfoque = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/enfoque");
 const crearAudiencia = (cuerpo) => pedirJson("POST", "/audiencias", cuerpo);
 const procesarAudiencia = (id) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/procesar");
 
@@ -278,6 +279,7 @@ async function consultarEstado(id) {
       const hablantes = audiencia.hablantes;
       const elementos = pintarHechos(datos.hechos, hablantes, audiencia.desfase_seg || 0);
       seguidores.push(crearSeguidor($("lista-hechos"), datos.hechos, elementos, (i) => i));
+      cargarEnfoque(id);
       await cargarTurnos(id, hablantes);
       actualizarSeguimiento();
     }
@@ -290,6 +292,21 @@ async function consultarEstado(id) {
     mostrarError(e.message);
   }
   if (id === idAbierto) temporizador = setTimeout(() => consultarEstado(id), INTERVALO_ESTADO_MS);
+}
+
+// Área del caso y preguntas sugeridas; si falla se quedan las fijas.
+async function cargarEnfoque(id) {
+  const aviso = $("enfoque-estado");
+  aviso.textContent = "Cargando preguntas sugeridas...";
+  try {
+    const datos = await obtenerEnfoque(id);
+    if (id !== idAbierto) return;
+    if (datos.area_nombre) { $("area-caso").textContent = datos.area_nombre; $("area-caso").hidden = false; }
+    if (Array.isArray(datos.preguntas_sugeridas) && datos.preguntas_sugeridas.length > 0) pintarSugerencias(datos.preguntas_sugeridas);
+  } catch (e) {
+    // sin etiqueta ni botones nuevos
+  }
+  if (id === idAbierto) aviso.textContent = "";
 }
 
 // Si falla o viene vacío, los hechos siguen funcionando.
@@ -322,6 +339,7 @@ async function refrescarLista() {
 // ---------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------
+const AVISO_SIN_VEREDICTO = "Esta aplicación no da veredictos, valoraciones ni consejos legales.";
 const PREGUNTAS_SUGERIDAS = [
   "¿Qué se dijo sobre las amenazas?",
   "¿Quién presenció los hechos?",
@@ -335,6 +353,10 @@ function limpiarChat() {
   $("chat-estado").textContent = "";
   $("campo-pregunta").value = "";
   $("btn-preguntar").disabled = false;
+  $("area-caso").hidden = true;
+  $("area-caso").textContent = "";
+  $("enfoque-estado").textContent = "";
+  pintarSugerencias(PREGUNTAS_SUGERIDAS);
 }
 
 function agregarMensaje(clase, ...contenido) {
@@ -365,8 +387,14 @@ function pintarRespuesta(datos) {
   const fuente = crearElemento("div", "fuente");
   fuente.hidden = true;
   const texto = crearElemento("div");
+  let cuerpo = datos.respuesta;
+  // Aviso inicial discreto; el resto se trata igual.
+  if (cuerpo.startsWith(AVISO_SIN_VEREDICTO)) {
+    texto.append(crearElemento("div", "aviso", AVISO_SIN_VEREDICTO));
+    cuerpo = cuerpo.slice(AVISO_SIN_VEREDICTO.length).trimStart();
+  }
   // Cada marca [n] con cita es un botón; sin cita queda como texto.
-  for (const trozo of datos.respuesta.split(/(\[\d+\])/)) {
+  for (const trozo of cuerpo.split(/(\[\d+\])/)) {
     const m = /^\[(\d+)\]$/.exec(trozo);
     const cita = m && citas.find((c) => c.numero === Number(m[1]));
     if (cita) {
@@ -421,8 +449,9 @@ function manejarPregunta(evento) {
   enviarPregunta(pregunta, false);
 }
 
-function pintarSugerencias() {
-  for (const texto of PREGUNTAS_SUGERIDAS) {
+function pintarSugerencias(preguntas) {
+  $("sugerencias").replaceChildren();
+  for (const texto of preguntas) {
     const b = crearElemento("button", "", texto);
     b.type = "button";
     b.addEventListener("click", () => {
@@ -489,5 +518,5 @@ for (const ev of ["timeupdate", "seeked", "loadedmetadata"]) $("video").addEvent
 $("btn-refrescar").addEventListener("click", refrescarLista);
 $("form-subir").addEventListener("submit", manejarSubida);
 $("form-chat").addEventListener("submit", manejarPregunta);
-pintarSugerencias();
+pintarSugerencias(PREGUNTAS_SUGERIDAS);
 refrescarLista();
