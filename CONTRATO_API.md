@@ -226,6 +226,27 @@ Agregada el 12 de diciembre. Requiere estado `lista`. Vienen ordenados por `inic
 - Puede haber silencios entre un turno y el siguiente.
 - Si la audiencia no tiene transcripción guardada, `turnos` viene vacío.
 
+### 10. `GET /audiencias/{id}/enfoque` — área del caso y preguntas sugeridas
+
+Agregada el 13 de diciembre. Requiere estado `lista`.
+
+```json
+{
+  "area": "derechos_humanos",
+  "area_nombre": "Derechos humanos (Corte Interamericana)",
+  "preguntas_sugeridas": [
+    "¿Qué derechos se alegan violados?",
+    "¿Qué hizo el Estado para investigar?",
+    "¿Hubo medidas de protección para la familia?"
+  ]
+}
+```
+
+- `area` solo puede ser: `penal`, `civil`, `laboral`, `familia`, `derechos_humanos` u `otro`.
+- `preguntas_sugeridas` trae entre 3 y 6 preguntas, pensadas como las haría un abogado de esa área. El frontend las muestra como botones del chat (ruta 7).
+- Si no se puede determinar el área, `area` es `otro` y las preguntas son generales.
+- La ruta 7 no cambia de forma. El chat sigue respondiendo solo con citas, nunca da veredicto ni consejo legal.
+
 ## Paradas conjuntas (los dos al tiempo)
 
 | Parada | Cuándo | Qué se prueba juntos | Queda aprobado si |

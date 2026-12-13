@@ -1,4 +1,4 @@
-"""Lambda `api`: rutas 1 a 5, 7 y 9 de CONTRATO_API.md."""
+"""Lambda `api`: rutas 1 a 5, 7, 9 y 10 de CONTRATO_API.md."""
 import base64
 import json
 import re
@@ -7,11 +7,12 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from logica import chat
+from logica import chat, enfoque
 from logica.validaciones import SolicitudInvalida, validar_audiencia, validar_pregunta
 from servicios import almacen, buscador, modelo, repositorio
 
 CHAT_SEG = 22  # el contrato promete menos de 25 en total
+ENFOQUE_SEG = 25
 
 
 class ErrorApi(Exception):
@@ -59,8 +60,10 @@ def buscar(audiencia_id):
 
 
 def exigir_lista(audiencia_id):
-    if buscar(audiencia_id)["estado"] != "lista":
+    meta = buscar(audiencia_id)
+    if meta["estado"] != "lista":
         raise ErrorApi(409, "NO_LISTA", "La audiencia todavía no está lista")
+    return meta
 
 
 def datos_subida(clave, tipo):
@@ -173,10 +176,33 @@ def turnos(evento, audiencia_id):
 
 def preguntar(evento, audiencia_id):
     vence = time.monotonic() + CHAT_SEG
-    exigir_lista(audiencia_id)
+    meta = exigir_lista(audiencia_id)
     pregunta = validar_pregunta(leer_cuerpo(evento))
     fragmentos = buscador.buscar(audiencia_id, pregunta)
-    return responder(200, chat.responder(pregunta, fragmentos, modelo.pedir_json, vence))
+    area = (meta.get("enfoque") or {}).get("area")
+    return responder(200, chat.responder(pregunta, fragmentos, modelo.pedir_json, vence, area))
+
+
+def calcular_enfoque(meta):
+    """También la usará el final del procesamiento (paso B5)."""
+    audiencia_id = meta["audiencia_id"]
+    resultado = enfoque.calcular(
+        meta["titulo"],
+        [d["nombre"] for d in meta["documentos"]],
+        buscador.primeras_paginas(audiencia_id),
+        almacen.leer_turnos(audiencia_id),
+        modelo.pedir_json,
+        ENFOQUE_SEG,
+    )
+    repositorio.guardar_enfoque(audiencia_id, resultado)
+    return resultado
+
+
+def ver_enfoque(evento, audiencia_id):
+    meta = exigir_lista(audiencia_id)
+    guardado = meta.get("enfoque") or calcular_enfoque(meta)
+    campos = ("area", "area_nombre", "preguntas_sugeridas")
+    return responder(200, {c: guardado[c] for c in campos})
 
 
 RUTAS = [
@@ -187,6 +213,7 @@ RUTAS = [
     ("GET", r"/audiencias/([^/]+)/hechos", hechos),
     ("GET", r"/audiencias/([^/]+)/turnos", turnos),
     ("POST", r"/audiencias/([^/]+)/preguntas", preguntar),
+    ("GET", r"/audiencias/([^/]+)/enfoque", ver_enfoque),
 ]
 
 

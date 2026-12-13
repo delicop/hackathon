@@ -128,6 +128,7 @@ if __name__ == "__main__":
 
     api.lanzar_proceso = simulador.lanzar
     buscador.buscar = buscador_local.buscar
+    buscador.primeras_paginas = buscador_local.primeras_paginas
     audiencia = sembrar()
     print(f"API local:          http://{DIRECCION}:{PUERTO}")
     print(f"Audiencia de prueba: {audiencia}")

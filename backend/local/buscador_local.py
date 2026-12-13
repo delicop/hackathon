@@ -39,6 +39,14 @@ def buscar(audiencia_id, pregunta):
     return mejores(video, pregunta) + mejores(documentos, pregunta)
 
 
+def primeras_paginas(audiencia_id, cuantas=2):
+    return [
+        {"documento": d["nombre"], "pagina": n, "texto": texto}
+        for d in repositorio.leer_meta(audiencia_id)["documentos"]
+        for n, texto in enumerate(leer_pdf(audiencia_id, d["nombre"])[:cuantas], 1)
+    ]
+
+
 def fragmentos_de_turnos(turnos):
     bloques = {}
     for t in turnos:

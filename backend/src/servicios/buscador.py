@@ -8,3 +8,12 @@ def buscar(audiencia_id, pregunta):
     En local se reemplaza por local/buscador_local.py.
     """
     raise NotImplementedError("Falta configurar la Knowledge Base (paso B6) en buscador.py")
+
+
+def primeras_paginas(audiencia_id):
+    """Devuelve [{documento, pagina, texto}] con las primeras páginas de cada documento.
+
+    Para la ruta 10. Paso B6: saldrá del texto ya extraído para la Knowledge Base.
+    En local se reemplaza por local/buscador_local.py.
+    """
+    raise NotImplementedError("Falta el texto de los documentos (paso B6) en buscador.py")

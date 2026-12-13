@@ -248,3 +248,33 @@ def test_preguntar_sin_knowledge_base(ruta_lista, capsys):
     http, r = llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Qué dijo?"})
     assert (http, r["error"]["codigo"]) == (500, "ERROR_INTERNO")
     assert "Falta configurar la Knowledge Base" in capsys.readouterr().out
+
+
+# --- Enfoque (ruta 10) --------------------------------------------------------
+
+
+def test_enfoque_se_calcula_una_vez_y_se_guarda(ruta_lista, monkeypatch):
+    llamadas = []
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        llamadas.append(mensaje)
+        return {"area": "penal", "area_nombre": "Penal",
+                "preguntas": ["¿Qué pasó?", "¿Quién declaró?", "¿Dónde ocurrió?", "¿Cuándo?"]}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    monkeypatch.setattr(buscador, "primeras_paginas", lambda audiencia_id: [])
+    esperado = {"area": "penal", "area_nombre": "Penal",
+                "preguntas_sugeridas": ["¿Qué pasó?", "¿Quién declaró?", "¿Dónde ocurrió?", "¿Cuándo?"]}
+    assert llamar("GET", ruta_lista + "/enfoque") == (200, esperado)
+    assert llamar("GET", ruta_lista + "/enfoque") == (200, esperado)
+    assert len(llamadas) == 1
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    assert repositorio.leer_meta(audiencia_id)["enfoque"] == esperado
+
+
+def test_enfoque_rechaza(solicitud):
+    http, r = llamar("GET", "/audiencias/nada/enfoque")
+    assert (http, r["error"]["codigo"]) == (404, "NO_ENCONTRADA")
+    sin_procesar = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
+    http, r = llamar("GET", f"/audiencias/{sin_procesar}/enfoque")
+    assert (http, r["error"]["codigo"]) == (409, "NO_LISTA")

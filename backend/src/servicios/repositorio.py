@@ -122,3 +122,12 @@ def contar_totales(audiencia_id):
         "hechos": len(leer_hechos(audiencia_id)),
         "diferencias": len(consultar(particion(audiencia_id), "DIF#")),
     }
+
+
+def guardar_enfoque(audiencia_id, enfoque):
+    """Solo en META: LISTA no lo necesita."""
+    tabla.update_item(
+        Key=clave_meta(audiencia_id),
+        UpdateExpression="SET enfoque = :enfoque",
+        ExpressionAttributeValues={":enfoque": enfoque},
+    )
