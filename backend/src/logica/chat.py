@@ -62,7 +62,12 @@ probado lo que alguien declaró. Distingue las preguntas de quien interroga de l
 quien declara. Si no es claro quién habla, escribe "en la audiencia se dijo que...". Un escrito \
 de una de las partes expone la posición de esa parte, no una decisión.
 9. No opines. No uses las palabras mentira, falso ni contradicción, ni sus derivadas. Si el \
-material las dice y son necesarias, ponlas entre comillas como palabras de quien las dijo."""
+material las dice y son necesarias, ponlas entre comillas como palabras de quien las dijo.
+10. Puede venir una orientación (quién es quién en el caso, la conversación anterior). No es \
+fuente: úsala solo para entender a quién o a qué se refiere la pregunta ("ella", "eso", un \
+nombre). Nunca la cites ni respondas con lo que dice: todo lo que respondas sale de los \
+fragmentos, con su cita."""
+FRASES = "con una a cuatro frases"
 
 ESQUEMA = {
     "type": "object",
@@ -132,17 +137,21 @@ def linea_de_turno(turno):
     return f"[inicio_seg={turno['inicio_seg']}] {hablante}{' '.join(turno['texto'].split())}"
 
 
-def responder(pregunta, fragmentos, pedir_json, vence, area=None):
+def responder(pregunta, fragmentos, pedir_json, vence, area=None, orientacion=None,
+              frases=FRASES):
     """Devuelve {respuesta, citas}, ya comprobado contra los fragmentos.
 
     `pedir_json` es la función de servicios/modelo.py. `vence` es el instante de
     time.monotonic() en que hay que haber terminado. `area` es la de la ruta 10, si ya existe.
+    `orientacion` es texto que ayuda a entender la pregunta (ficha del caso, conversación
+    anterior); va marcado como dato que no se cita. `frases` cambia el largo pedido.
     """
     if not fragmentos:
         return sin_informacion()
     juzga = bool(PIDE_VALORACION.search(simplificar(pregunta)))
-    mensaje = armar_mensaje(pregunta, fragmentos, area)
-    salida = pedir_json(SISTEMA, mensaje, ESQUEMA, vence - time.monotonic())
+    mensaje = armar_mensaje(pregunta, fragmentos, area, orientacion)
+    sistema = SISTEMA.replace(FRASES, frases)
+    salida = pedir_json(sistema, mensaje, ESQUEMA, vence - time.monotonic())
     try:
         return presentar(revisar(salida, fragmentos), salida, juzga)
     except RespuestaInvalida as e:
@@ -155,7 +164,7 @@ def responder(pregunta, fragmentos, pedir_json, vence, area=None):
     if queda >= MINIMO_REINTENTO_SEG:
         aviso = f"\n\nTu intento anterior se descartó: {motivo}. Cumple todas las reglas."
         try:
-            salida = pedir_json(SISTEMA, mensaje + aviso, ESQUEMA, queda)
+            salida = pedir_json(sistema, mensaje + aviso, ESQUEMA, queda)
             respuesta = revisar(salida, fragmentos)
             if respuesta["citas"]:
                 return presentar(respuesta, salida, juzga)
@@ -198,7 +207,7 @@ def sin_informacion():
     return {"respuesta": SIN_INFORMACION, "citas": []}
 
 
-def armar_mensaje(pregunta, fragmentos, area=None):
+def armar_mensaje(pregunta, fragmentos, area=None, orientacion=None):
     """Cada dato va entre marcas con una clave al azar: su texto no puede cerrarlas."""
     clave = secrets.token_hex(4)
     partes = [
@@ -206,6 +215,11 @@ def armar_mensaje(pregunta, fragmentos, area=None):
     ]
     if area in AREAS:
         partes.append(f"Área del caso: {AREAS[area]}.")
+    if orientacion:
+        partes.append(
+            f"<orientacion-{clave}>\nNo es fuente; no se cita. Solo para entender la pregunta.\n"
+            f"{orientacion}\n</orientacion-{clave}>"
+        )
     for n, f in enumerate(fragmentos, 1):
         origen = "Transcripción del video"
         if f["fuente"] == "documento":

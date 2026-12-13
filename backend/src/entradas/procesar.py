@@ -6,7 +6,7 @@ la audiencia en `lista`. Cualquier falla la deja en `error` con un mensaje enten
 import time
 
 from entradas.api import calcular_enfoque
-from logica import diferencias, hablantes, hechos, normalizar
+from logica import diferencias, ficha, hablantes, hechos, normalizar
 from servicios import almacen, buscador, conocimiento, documentos, modelo, repositorio, transcriptor
 
 
@@ -79,6 +79,8 @@ def procesar(meta):
         avance("enfoque")
     except Exception as e:  # la ruta 10 lo vuelve a intentar cuando la pidan
         print(f"Procesar {audiencia_id}: no se pudo calcular el enfoque: {e!r}")
+    calcular_ficha(audiencia_id, turnos)
+    avance("ficha")
     repositorio.cambiar_estado(meta, "lista")
     avance("lista")
 
@@ -99,14 +101,15 @@ def calcular_diferencias(audiencia_id, lista_de_hechos):
     return r
 
 
-PASOS = ("hablantes", "hechos", "indexar", "diferencias")
+PASOS = ("hablantes", "hechos", "indexar", "diferencias", "ficha")
 
 
 def recalcular(audiencia_id, pasos):
     """Invocación manual (local/recalcular_aws.py --lambda): rehace pasos sin transcribir.
 
-    Los pasos van en orden: hablantes -> hechos -> indexar -> diferencias (las diferencias
-    dependen de los hechos y del índice, y los hechos usan los roles de los hablantes).
+    Los pasos van en orden: hablantes -> hechos -> indexar -> diferencias -> ficha (las
+    diferencias dependen de los hechos y del índice, los hechos usan los roles de los
+    hablantes, y la ficha usa los nombres).
     """
     meta = repositorio.leer_meta(audiencia_id)
     if not meta or meta["estado"] != "lista":
@@ -136,6 +139,8 @@ def recalcular(audiencia_id, pasos):
             {"total": len(r["diferencias"]), "revisados": r["revisados"],
              "descartados": r["descartados"]}
         )
+    if "ficha" in pasos:
+        informe["ficha"] = calcular_ficha(audiencia_id, turnos or almacen.leer_turnos(audiencia_id))
     return informe
 
 
@@ -166,3 +171,17 @@ def indexar(audiencia_id, turnos):
         return "error"
     print(f"Procesar {audiencia_id}: {n} fragmentos en la Knowledge Base, indexado {estado}")
     return estado
+
+
+def calcular_ficha(audiencia_id, turnos):
+    """Ficha del caso (ruta 11). Si falla, la ruta devuelve la ficha vacía; no bloquea `lista`."""
+    meta = repositorio.leer_meta(audiencia_id)
+    try:
+        r = ficha.calcular(turnos, buscador.todas_las_paginas(audiencia_id), meta.get("hablantes"),
+                           modelo.pedir_json, (meta.get("enfoque") or {}).get("area"))
+    except Exception as e:
+        print(f"Procesar {audiencia_id}: no se pudo calcular la ficha: {e!r}")
+        return None
+    repositorio.guardar_ficha(audiencia_id, r)
+    print(f"Procesar {audiencia_id}: ficha con {len(r['citas'])} citas y {len(r['personas'])} personas")
+    return r

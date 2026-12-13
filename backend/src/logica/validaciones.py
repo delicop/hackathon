@@ -1,7 +1,14 @@
-"""Reglas de lo que se acepta al crear una audiencia o hacer una pregunta (rutas 1 y 7)."""
+"""Reglas de lo que se acepta del cliente (rutas 1, 7, 12 y 13)."""
+import base64
+import binascii
 import re
 
 MAXIMO_PREGUNTA = 500
+MAXIMO_TURNOS = 4
+MAXIMO_RESPUESTA_HISTORIAL = 4000  # más largo se rechaza; luego se recorta para el modelo
+MAXIMO_TEXTO_VOZ = 1500
+MAXIMO_AUDIO_BYTES = 3 * 1024 * 1024  # 30 s de WAV a 16 kHz son ~1 MB; Lambda acepta 6 MB
+FORMATOS_AUDIO = ("webm", "ogg", "wav")
 
 
 class SolicitudInvalida(Exception):
@@ -57,3 +64,51 @@ def nombre_archivo(objeto, donde):
     if len(nombre) > 200 or re.search(r"[/\\\x00-\x1f]", nombre):
         raise SolicitudInvalida(f"{donde} no es un nombre de archivo válido")
     return nombre
+
+
+def validar_historial(cuerpo):
+    """Lista opcional de {pregunta, respuesta}; se quedan los últimos 4 turnos."""
+    historial = cuerpo.get("historial") if isinstance(cuerpo, dict) else None
+    if historial is None:
+        return []
+    if not isinstance(historial, list):
+        raise SolicitudInvalida("historial debe ser una lista")
+    limpio = []
+    for turno in historial[-MAXIMO_TURNOS:]:
+        if not isinstance(turno, dict):
+            raise SolicitudInvalida("Cada turno del historial debe ser un objeto")
+        pregunta, respuesta = turno.get("pregunta"), turno.get("respuesta", "")
+        if not isinstance(pregunta, str) or not pregunta.strip() or len(pregunta) > MAXIMO_PREGUNTA:
+            raise SolicitudInvalida(
+                f"historial[].pregunta es obligatoria y no puede pasar de {MAXIMO_PREGUNTA} caracteres"
+            )
+        if not isinstance(respuesta, str) or len(respuesta) > MAXIMO_RESPUESTA_HISTORIAL:
+            raise SolicitudInvalida(
+                f"historial[].respuesta debe ser texto de hasta {MAXIMO_RESPUESTA_HISTORIAL} caracteres"
+            )
+        limpio.append({"pregunta": pregunta.strip(), "respuesta": respuesta.strip()})
+    return limpio
+
+
+def validar_texto_voz(cuerpo):
+    texto = texto_obligatorio(cuerpo, "texto", "texto")
+    if len(texto) > MAXIMO_TEXTO_VOZ:
+        raise SolicitudInvalida(f"texto no puede pasar de {MAXIMO_TEXTO_VOZ} caracteres")
+    return texto
+
+
+def validar_audio(cuerpo):
+    """Devuelve (bytes, formato)."""
+    formato = texto_obligatorio(cuerpo, "formato", "formato").lower()
+    if formato not in FORMATOS_AUDIO:
+        raise SolicitudInvalida(f"formato debe ser uno de: {', '.join(FORMATOS_AUDIO)}")
+    codificado = texto_obligatorio(cuerpo, "audio_base64", "audio_base64")
+    if len(codificado) > MAXIMO_AUDIO_BYTES * 4 // 3 + 4:
+        raise SolicitudInvalida("El audio es demasiado grande: máximo 30 segundos")
+    try:
+        audio = base64.b64decode(codificado, validate=True)
+    except (binascii.Error, ValueError):
+        raise SolicitudInvalida("audio_base64 no es base64 válido")
+    if not audio:
+        raise SolicitudInvalida("El audio está vacío")
+    return audio, formato

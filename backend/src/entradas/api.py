@@ -1,4 +1,4 @@
-"""Lambda `api`: rutas 1 a 5, 7, 9 y 10 de CONTRATO_API.md."""
+"""Lambda `api`: todas las rutas de CONTRATO_API.md."""
 import base64
 import json
 import os
@@ -8,9 +8,12 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from logica import chat, enfoque
-from logica.validaciones import SolicitudInvalida, validar_audiencia, validar_pregunta
-from servicios import almacen, buscador, funciones, modelo, repositorio
+from logica import audio, chat, conversacion, enfoque, ficha
+from logica.validaciones import (
+    SolicitudInvalida, validar_audiencia, validar_audio, validar_historial, validar_pregunta,
+    validar_texto_voz,
+)
+from servicios import almacen, buscador, funciones, modelo, repositorio, voz
 
 CHAT_SEG = 22  # el contrato promete menos de 25 en total
 ENFOQUE_SEG = 25
@@ -196,10 +199,42 @@ def turnos(evento, audiencia_id):
 def preguntar(evento, audiencia_id):
     vence = time.monotonic() + CHAT_SEG
     meta = exigir_lista(audiencia_id)
-    pregunta = validar_pregunta(leer_cuerpo(evento))
-    fragmentos = buscador.buscar(audiencia_id, pregunta)
+    cuerpo = leer_cuerpo(evento)
+    pregunta = validar_pregunta(cuerpo)
+    historial = conversacion.limpiar_historial(validar_historial(cuerpo))
+    orientar = ficha.texto_para_orientar(meta.get("ficha"), meta.get("hablantes"))
+    # Con historial, primero la pregunta se reescribe para que se entienda sola: con ella se busca.
+    sola = conversacion.reescribir(pregunta, historial, orientar, modelo.pedir_json)
+    fragmentos = buscador.buscar(audiencia_id, sola)
+    if ficha.pide_panorama(sola):
+        apoyo = ficha.fragmentos_de_apoyo(
+            meta.get("ficha"), almacen.leer_turnos(audiencia_id), buscador.todas_las_paginas(audiencia_id)
+        )
+        fragmentos = apoyo + [f for f in fragmentos if f not in apoyo]
     area = (meta.get("enfoque") or {}).get("area")
-    return responder(200, chat.responder(pregunta, fragmentos, modelo.pedir_json, vence, area))
+    contexto = conversacion.orientacion(orientar, historial, pregunta, sola)
+    return responder(200, chat.responder(sola, fragmentos, modelo.pedir_json, vence, area, contexto))
+
+
+def ver_resumen(evento, audiencia_id):
+    meta = exigir_lista(audiencia_id)
+    guardada = meta.get("ficha") or ficha.VACIA
+    return responder(200, {c: guardada[c] for c in ("resumen", "personas", "citas")})
+
+
+def hablar(evento):
+    texto = validar_texto_voz(leer_cuerpo(evento))
+    mp3 = voz.hablar(texto)
+    return responder(200, {"audio_base64": base64.b64encode(mp3).decode("ascii"), "formato": "mp3"})
+
+
+def escuchar(evento):
+    contenido, formato = validar_audio(leer_cuerpo(evento))
+    try:
+        codificacion, hz, preparado = audio.preparar(contenido, formato)
+    except audio.AudioInvalido as e:
+        raise SolicitudInvalida(str(e))
+    return responder(200, {"texto": voz.escuchar(codificacion, hz, preparado)})
 
 
 def calcular_enfoque(meta):
@@ -234,6 +269,9 @@ RUTAS = [
     ("GET", r"/audiencias/([^/]+)/turnos", turnos),
     ("POST", r"/audiencias/([^/]+)/preguntas", preguntar),
     ("GET", r"/audiencias/([^/]+)/enfoque", ver_enfoque),
+    ("GET", r"/audiencias/([^/]+)/resumen", ver_resumen),
+    ("POST", r"/voz/hablar", hablar),
+    ("POST", r"/voz/escuchar", escuchar),
 ]
 
 

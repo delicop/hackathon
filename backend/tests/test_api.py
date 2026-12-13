@@ -543,3 +543,114 @@ def test_procesar_pone_nombres_y_los_hechos_ven_el_rol(transcribiendo, monkeypat
     assert r["hechos"] == {"total": 0, "descartados": {}}
     assert r["hablantes"][1]["nombre"] == "Judith Carvajal (declarante)"
     assert "error" in entradas.procesar.handler({"recalcular": transcribiendo, "pasos": ["otro"]})
+
+
+# --- Rutas 11, 12, 13 y chat con historial ---------------------------------------------
+
+import base64
+import io
+import wave
+
+from servicios import voz
+
+FICHA = {
+    "resumen": "Declara la hermana [1].",
+    "personas": [{"nombre": "Judith Carvajal", "papel": "declarante"}],
+    "citas": [{"numero": 1, "fuente": "video", "inicio_seg": 12, "texto": "Recibí amenazas en mayo",
+               "documento": None, "pagina": None}],
+}
+
+
+def test_resumen_vacio_y_guardado(ruta_lista, solicitud):
+    assert llamar("GET", ruta_lista + "/resumen") == (200, {"resumen": "", "personas": [], "citas": []})
+    repositorio.guardar_ficha(ruta_lista.rsplit("/", 1)[1], FICHA)
+    assert llamar("GET", ruta_lista + "/resumen") == (200, FICHA)
+    sin_procesar = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
+    assert llamar("GET", f"/audiencias/{sin_procesar}/resumen")[1]["error"]["codigo"] == "NO_LISTA"
+
+
+def test_hablar_devuelve_mp3_en_base64(monkeypatch):
+    leidos = []
+    monkeypatch.setattr(voz, "hablar", lambda texto: leidos.append(texto) or b"ID3mp3")
+    assert llamar("POST", "/voz/hablar", {"texto": "Hola [1]."}) == (
+        200, {"audio_base64": base64.b64encode(b"ID3mp3").decode(), "formato": "mp3"})
+    assert leidos == ["Hola [1]."]
+    assert llamar("POST", "/voz/hablar", {"texto": "x" * 1501})[0] == 400
+    assert voz.limpiar_para_leer('Dice “sigan investigando” [1][2].  Fin [3]') == "Dice sigan investigando. Fin"
+
+
+def test_escuchar_prepara_el_audio_y_devuelve_texto(monkeypatch):
+    recibidos = []
+    monkeypatch.setattr(voz, "escuchar", lambda c, hz, a: recibidos.append((c, hz, len(a))) or "¿Hubo amenazas?")
+    salida = io.BytesIO()
+    with wave.open(salida, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(b"\0\0" * 16000)
+    clip = base64.b64encode(salida.getvalue()).decode()
+    assert llamar("POST", "/voz/escuchar", {"audio_base64": clip, "formato": "wav"}) == (
+        200, {"texto": "¿Hubo amenazas?"})
+    assert recibidos == [("pcm", 16000, 32000)]
+    http, r = llamar("POST", "/voz/escuchar", {"audio_base64": clip, "formato": "webm"})
+    assert (http, r["error"]["codigo"]) == (400, "SOLICITUD_INVALIDA") and "WebM" in r["error"]["mensaje"]
+
+
+def test_preguntar_con_historial_reescribe_y_busca_con_la_pregunta_sola(ruta_lista, monkeypatch):
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    almacen.guardar_turnos(audiencia_id, [
+        {"inicio_seg": 12, "fin_seg": 20, "hablante_id": "spk_1", "texto": "Recibí amenazas en mayo"},
+        {"inicio_seg": 300, "fin_seg": 310, "hablante_id": "spk_1", "texto": "Gloria estaba con mi mamá"},
+    ])
+    repositorio.guardar_ficha(audiencia_id, FICHA)
+    buscadas, mensajes = [], []
+    original = buscador.buscar
+    monkeypatch.setattr(buscador, "buscar", lambda a, p: buscadas.append(p) or original(a, p))
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        mensajes.append(mensaje)
+        if list(esquema["properties"]) == ["pregunta"]:
+            assert "¿Hubo amenazas?" in mensaje and "Declara la hermana" in mensaje and "[1]" not in mensaje
+            return {"pregunta": "¿Con quién estaba Gloria?"}
+        assert "No es fuente; no se cita" in mensaje and "tal como la hizo la persona: ¿Y con quién estaba?" in mensaje
+        return {"suficiente": True, "tipo_pregunta": "informativa", "respuesta": "Estaba con su mamá [1].",
+                "citas": [{"numero": 1, "fragmento": 1, "texto": "Gloria estaba con mi mamá"}], "falta": ""}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    http, r = llamar("POST", ruta_lista + "/preguntas", {
+        "pregunta": "¿Y con quién estaba?",
+        "historial": [{"pregunta": "¿Hubo amenazas?", "respuesta": "Sí, en mayo [1]."}],
+    })
+    assert (http, r["citas"][0]["inicio_seg"]) == (200, 300)
+    assert buscadas == ["¿Con quién estaba Gloria?"]
+    assert llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Y?", "historial": "malo"})[0] == 400
+
+
+def test_preguntar_por_el_panorama_usa_los_fragmentos_de_la_ficha(ruta_lista, monkeypatch):
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    almacen.guardar_turnos(audiencia_id, [
+        {"inicio_seg": 12, "fin_seg": 20, "hablante_id": "spk_1", "texto": "Recibí amenazas en mayo"}])
+    repositorio.guardar_ficha(audiencia_id, FICHA)
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        assert "Recibí amenazas en mayo" in mensaje  # sin palabras en común con la pregunta
+        return {"suficiente": True, "tipo_pregunta": "informativa", "respuesta": "Hubo amenazas en mayo [1].",
+                "citas": [{"numero": 1, "fragmento": 1, "texto": "Recibí amenazas en mayo"}], "falta": ""}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    http, r = llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿De qué trata esta audiencia?"})
+    assert (http, r["citas"][0]["inicio_seg"]) == (200, 12)
+
+
+def test_recalcular_ficha_sin_transcribir(ruta_lista, monkeypatch):
+    audiencia_id = ruta_lista.rsplit("/", 1)[1]
+    almacen.guardar_turnos(audiencia_id, [
+        {"inicio_seg": 12, "fin_seg": 20, "hablante_id": "spk_1", "texto": "Recibí amenazas en mayo"}])
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        if "personas" in esquema["properties"]:
+            return {"personas": []}
+        return {"suficiente": True, "tipo_pregunta": "informativa", "respuesta": "Hubo amenazas [1].",
+                "citas": [{"numero": 1, "fragmento": 1, "texto": "Recibí amenazas en mayo"}], "falta": ""}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    r = entradas.procesar.handler({"recalcular": audiencia_id, "pasos": ["ficha"]})
+    assert r["ficha"]["resumen"] == "Hubo amenazas [1]."
+    assert llamar("GET", ruta_lista + "/resumen")[1]["citas"][0]["inicio_seg"] == 12

@@ -68,6 +68,9 @@ Resources:
       Environment:
         Variables:
           FUNCION_INICIAR: !Ref IniciarFunction
+          VOZ_POLLY: Mia
+          MOTOR_POLLY: neural
+          IDIOMA_ESCUCHA: es-US
       Events:
         # Sin ruta OPTIONS: así la propia puerta responde el preflight de CORS.
         Leer:
@@ -88,6 +91,12 @@ Resources:
         - LambdaInvokePolicy:
             FunctionName: !Ref IniciarFunction
         - Statement:
+            - Effect: Allow
+              Action: polly:SynthesizeSpeech  # ruta 12
+              Resource: "*"
+            - Effect: Allow
+              Action: [transcribe:StartStreamTranscription, transcribe:StartStreamTranscriptionWebSocket]  # ruta 13
+              Resource: "*"
             - Effect: Allow
               Action: s3:ListBucket  # sin esto S3 responde 403 en vez de 404
               Resource: !Sub arn:aws:s3:::${Bucket}

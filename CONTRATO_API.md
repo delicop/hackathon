@@ -247,6 +247,48 @@ Agregada el 13 de diciembre. Requiere estado `lista`.
 - Si no se puede determinar el área, `area` es `otro` y las preguntas son generales.
 - La ruta 7 no cambia de forma. El chat sigue respondiendo solo con citas, nunca da veredicto ni consejo legal.
 
+### Agregado el 13 de diciembre: conversación por voz y memoria
+
+**Ruta 7 (chat): campo opcional `historial` en la solicitud.** Sin él, todo funciona igual que antes.
+
+```json
+{
+  "pregunta": "¿Y quién más estaba con ella?",
+  "historial": [
+    { "pregunta": "¿Hubo amenazas contra la familia?", "respuesta": "La declarante dice que su hermana Gloria ... [1]." }
+  ]
+}
+```
+
+- El frontend manda como máximo los últimos 4 turnos. El backend usa el historial solo para entender la pregunta. Las citas siempre salen del material.
+
+### 11. `GET /audiencias/{id}/resumen` — ficha del caso
+
+Requiere estado `lista`.
+
+```json
+{
+  "resumen": "Audiencia ante la Corte Interamericana sobre el homicidio del periodista Nelson Carvajal [1] ...",
+  "personas": [ { "nombre": "Judith Carvajal Carvajal", "papel": "declarante, hermana de la víctima" } ],
+  "citas": [ { "numero": 1, "fuente": "video", "inicio_seg": 60, "texto": "...", "documento": null, "pagina": null } ]
+}
+```
+
+- `citas` tiene la misma forma que en la ruta 7. Cada frase de `resumen` lleva su marca `[n]`.
+- Si no se pudo generar, `resumen` viene vacío y `personas` y `citas` vienen como listas vacías.
+
+### 12. `POST /voz/hablar` — leer un texto en voz alta (Amazon Polly)
+
+Solicitud: `{ "texto": "Déjame revisar lo que dijo la testigo." }` (máximo 1500 caracteres; las marcas `[n]` se quitan antes de leer).
+
+Respuesta `200`: `{ "audio_base64": "...", "formato": "mp3" }`
+
+### 13. `POST /voz/escuchar` — pasar una pregunta hablada a texto (Amazon Transcribe)
+
+Solicitud: `{ "audio_base64": "...", "formato": "webm" }`. Es un clip corto grabado en el navegador, de máximo 30 segundos.
+
+Respuesta `200`: `{ "texto": "¿Hubo amenazas contra la familia?" }`. Viene vacío si no se entendió nada.
+
 ## Paradas conjuntas (los dos al tiempo)
 
 | Parada | Cuándo | Qué se prueba juntos | Queda aprobado si |

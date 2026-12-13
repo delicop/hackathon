@@ -153,6 +153,15 @@ def guardar_hablantes(audiencia_id, hablantes, roles):
     )
 
 
+def guardar_ficha(audiencia_id, ficha):
+    """Solo en META (ruta 11 y orientación del chat)."""
+    tabla.update_item(
+        Key=clave_meta(audiencia_id),
+        UpdateExpression="SET ficha = :f",
+        ExpressionAttributeValues={":f": ficha},
+    )
+
+
 def guardar_enfoque(audiencia_id, enfoque):
     """Solo en META: LISTA no lo necesita."""
     tabla.update_item(
