@@ -289,6 +289,52 @@ Solicitud: `{ "audio_base64": "...", "formato": "webm" }`. Es un clip corto grab
 
 Respuesta `200`: `{ "texto": "¿Hubo amenazas contra la familia?" }`. Viene vacío si no se entendió nada.
 
+### Agregado el 13 de diciembre: notas, momentos, informe y voces
+
+**Ruta 12 (voz/hablar): campo opcional `voz`** en la solicitud: `mia` (por defecto), `lupe` o `andres`.
+
+**Ruta 7 (chat): campo opcional `nota_agregada` en la respuesta.** Si la persona pide anotar algo ("anota en el informe que..."), el chat guarda la nota, lo confirma en `respuesta`, deja `citas` vacío y devuelve la nota con la forma de la ruta 14. En los demás casos viene en `null`.
+
+### 14. Notas del abogado
+
+- `GET /audiencias/{id}/notas` responde `{ "notas": [ ... ] }`, de la más antigua a la más nueva.
+- `POST /audiencias/{id}/notas` con `{ "texto": "Pedir copia del expediente.", "inicio_seg": 985 }` responde `201` con la nota. `inicio_seg` es opcional. `texto`: máximo 1000 caracteres.
+- `POST /audiencias/{id}/notas/{nota_id}/borrar` responde `200` con `{ "nota_id": "n_0001" }`.
+
+```json
+{ "nota_id": "n_0001", "texto": "Pedir copia del expediente.", "inicio_seg": 985, "creada_en": "2026-12-13T23:40:00Z" }
+```
+
+- Las notas son de quien las escribe: el sistema no las comprueba ni las usa como fuente de citas.
+
+### 15. `GET /audiencias/{id}/momentos` — momentos a revisar
+
+```json
+{
+  "momentos": [
+    { "momento_id": "m_0001", "tipo": "sin_respuesta_directa", "inicio_seg": 1642, "hablante_id": "spk_2",
+      "pregunta": "cita textual de la pregunta", "respuesta": "cita textual de la respuesta",
+      "descripcion": "Se le preguntó por su percepción y remitió a lo ya declarado." }
+  ]
+}
+```
+
+- `tipo` solo puede ser `sin_respuesta_directa` o `pidio_repetir`.
+- Describe lo que pasó en la transcripción. No interpreta emociones, intención ni credibilidad.
+
+### 16. `POST /audiencias/{id}/informe` — informe descargable en Word
+
+Solicitud: `{ "preparado_por": "Nombre de quien firma" }` (opcional, máximo 100 caracteres).
+
+Respuesta `200`: `{ "url": "https://...enlace-firmado...", "nombre": "informe.docx" }`
+
+- Trae resumen, personas, hechos, diferencias, momentos y, en un apartado separado, las notas del abogado.
+- Al final lleva una ficha técnica: modelo de IA usado, fecha, duración del video, tiempo de proceso, tokens y costo estimado. Lo que no se midió dice "no medido".
+
+### Límites de uso
+
+Si se pasa el límite diario, las rutas que gastan (2, 7, 12 y 13) responden `429` con el formato de error común y código `LIMITE_DE_USO`.
+
 ## Paradas conjuntas (los dos al tiempo)
 
 | Parada | Cuándo | Qué se prueba juntos | Queda aprobado si |
