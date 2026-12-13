@@ -26,6 +26,10 @@ async function pedirJson(metodo, ruta, cuerpo) {
   let datos = null;
   try { datos = await respuesta.json(); } catch (e) { /* sin JSON */ }
   if (!respuesta.ok) {
+    if (respuesta.status === 429 && !(datos && datos.error)) {
+      throw new ErrorApi("Hay demasiadas solicitudes seguidas. Espere unos segundos e intente de nuevo.");
+    }
+    if (respuesta.status === 429) throw new ErrorApi(datos.error.mensaje);
     const msg = datos && datos.error ? datos.error.mensaje : "respuesta sin formato de error";
     throw new ErrorApi("HTTP " + respuesta.status + " en " + metodo + " " + ruta + ": " + msg);
   }
@@ -38,7 +42,13 @@ const obtenerHechos = (id) => pedirJson("GET", "/audiencias/" + encodeURICompone
 const obtenerTurnos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/turnos");
 const preguntarAudiencia = (id, pregunta, historial) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta, historial });
 const obtenerResumen = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/resumen");
-const pedirVoz = (texto) => pedirJson("POST", "/voz/hablar", { texto });
+const pedirVoz = (texto) => pedirJson("POST", "/voz/hablar", { texto, voz: vozElegida() });
+const listarNotas = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/notas");
+const crearNota = (id, cuerpo) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/notas", cuerpo);
+const borrarNota = (id, notaId) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/notas/" + encodeURIComponent(notaId) + "/borrar");
+const obtenerMomentos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/momentos");
+const obtenerDiferencias = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/diferencias");
+const pedirInforme = (id, firma) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/informe", firma ? { preparado_por: firma } : {});
 const pedirTranscripcion = (audioBase64) => pedirJson("POST", "/voz/escuchar", { audio_base64: audioBase64, formato: "webm" });
 const obtenerEnfoque = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/enfoque");
 const crearAudiencia = (cuerpo) => pedirJson("POST", "/audiencias", cuerpo);
@@ -284,7 +294,7 @@ async function consultarEstado(id) {
       seguidores.push(crearSeguidor($("lista-hechos"), datos.hechos, elementos, (i) => i));
       cargarEnfoque(id);
       cargarResumen(id);
-      precargarRellenos();
+      cargarHerramientas(id);
       await cargarTurnos(id, hablantes);
       actualizarSeguimiento();
     }
@@ -380,6 +390,7 @@ function limpiarChat() {
   generacionChat++;
   historialChat = [];
   detenerVoz();
+  limpiarHerramientas();
   $("ficha").hidden = true;
   $("ficha").open = false;
   $("voz-estado").textContent = "";
@@ -458,7 +469,7 @@ function pintarRespuesta(datos) {
 
 // Devuelve la respuesta (o null si falló o cambió la audiencia).
 async function enviarPregunta(pregunta, repetir) {
-  let respuestaFinal = null;
+  let respuestaFinal = null, notaGuardada = false;
   const id = idAbierto;
   const generacion = generacionChat;
   if (!repetir) agregarMensaje("pregunta", pregunta);
@@ -470,6 +481,7 @@ async function enviarPregunta(pregunta, repetir) {
     historialChat.push({ pregunta, respuesta: datos.respuesta });
     pintarRespuesta(datos);
     respuestaFinal = datos;
+    if (datos.nota_agregada) { notaGuardada = true; await cargarNotas(id); }
   } catch (e) {
     if (generacion !== generacionChat) return null;
     const reintentar = crearElemento("button", "", "Reintentar");
@@ -479,7 +491,7 @@ async function enviarPregunta(pregunta, repetir) {
   }
   if (generacion === generacionChat) {
     $("btn-preguntar").disabled = false;
-    $("chat-estado").textContent = "";
+    $("chat-estado").textContent = notaGuardada ? "Nota guardada" : "";
   }
   return respuestaFinal;
 }
@@ -505,6 +517,151 @@ function pintarSugerencias(preguntas) {
 }
 
 // ---------------------------------------------------------------
+// Herramientas: notas, momentos, diferencias, informe
+// ---------------------------------------------------------------
+const NOMBRES_TIPO_MOMENTO = { sin_respuesta_directa: "Sin respuesta directa", pidio_repetir: "Pidió repetir" };
+const NOMBRES_RESULTADO = { difiere: "El documento dice otra cosa", no_aparece: "No aparece en el documento" };
+const SEGUNDOS_PREVIOS_MOMENTO = 8; // para oír la pregunta antes de la respuesta
+
+function botonMinuto(segundos, saltoSeg) {
+  const b = crearElemento("button", "marca", formatoTiempo(segundos));
+  b.type = "button";
+  b.title = "Ir al video";
+  b.addEventListener("click", () => saltarA(Math.max(0, saltoSeg === undefined ? segundos : saltoSeg)));
+  return b;
+}
+
+function pintarNotas(notas, id) {
+  const ul = $("lista-notas");
+  ul.replaceChildren();
+  $("resumen-notas").textContent = "Notas del abogado (" + notas.length + ")";
+  if (notas.length === 0) ul.append(crearElemento("li", "", "Todavía no hay notas."));
+  for (const n of notas) {
+    const li = crearElemento("li", "nota-item");
+    if (n.inicio_seg !== null && n.inicio_seg !== undefined) li.append(botonMinuto(n.inicio_seg), " ");
+    li.append(crearElemento("span", "", n.texto), " ");
+    const borrar = crearElemento("button", "", "Borrar");
+    borrar.type = "button";
+    borrar.addEventListener("click", async () => {
+      borrar.disabled = true;
+      try { await borrarNota(id, n.nota_id); await cargarNotas(id); }
+      catch (e) { $("notas-estado").textContent = e.message; borrar.disabled = false; }
+    });
+    li.append(borrar);
+    ul.append(li);
+  }
+}
+
+async function cargarNotas(id) {
+  try {
+    const datos = await listarNotas(id);
+    if (id !== idAbierto) return;
+    pintarNotas(datos.notas || [], id);
+    $("notas-estado").textContent = "";
+  } catch (e) {
+    if (id === idAbierto) $("notas-estado").textContent = e.message;
+  }
+}
+
+async function manejarNota(evento) {
+  evento.preventDefault();
+  const id = idAbierto;
+  const texto = $("campo-nota").value.trim();
+  if (!texto || !id) return;
+  const cuerpo = { texto };
+  if ($("nota-con-minuto").checked) cuerpo.inicio_seg = Math.floor($("video").currentTime);
+  $("btn-nota").disabled = true;
+  try {
+    await crearNota(id, cuerpo);
+    $("campo-nota").value = "";
+    await cargarNotas(id);
+    $("notas-estado").textContent = "Nota guardada";
+  } catch (e) {
+    $("notas-estado").textContent = e.message;
+  }
+  $("btn-nota").disabled = false;
+}
+
+function pintarMomentos(momentos) {
+  const ul = $("lista-momentos");
+  ul.replaceChildren();
+  $("resumen-momentos").textContent = "Momentos a revisar (" + momentos.length + ")";
+  if (momentos.length === 0) ul.append(crearElemento("li", "", "No se encontraron momentos para revisar"));
+  for (const m of momentos) {
+    const li = crearElemento("li", "momento");
+    li.append(botonMinuto(m.inicio_seg, m.inicio_seg - SEGUNDOS_PREVIOS_MOMENTO), " ",
+      crearElemento("strong", "", NOMBRES_TIPO_MOMENTO[m.tipo] || m.tipo));
+    li.append(crearElemento("div", "", m.descripcion),
+      crearElemento("div", "cita", "Pregunta: \u201C" + m.pregunta + "\u201D"),
+      crearElemento("div", "cita", "Respuesta: \u201C" + m.respuesta + "\u201D"));
+    ul.append(li);
+  }
+}
+
+function pintarDiferencias(diferencias) {
+  const ul = $("lista-diferencias");
+  ul.replaceChildren();
+  $("resumen-diferencias").textContent = "Diferencias a revisar (" + diferencias.length + ")";
+  if (diferencias.length === 0) ul.append(crearElemento("li", "", "No hay diferencias para revisar."));
+  for (const d of diferencias) {
+    const li = crearElemento("li", "diferencia");
+    li.append(botonMinuto(d.inicio_seg), " ", crearElemento("strong", "", NOMBRES_RESULTADO[d.resultado] || d.resultado));
+    const donde = d.documento + (d.pagina !== null && d.pagina !== undefined ? ", página " + d.pagina : "");
+    li.append(crearElemento("div", "", "En la audiencia: " + d.dicho_en_audiencia),
+      crearElemento("div", "", "En el documento (" + donde + "): " + d.dice_el_documento),
+      crearElemento("div", "cita", d.explicacion));
+    ul.append(li);
+  }
+}
+
+// Cada bloque falla por separado y no afecta a los demás.
+async function cargarHerramientas(id) {
+  for (const bloque of ["notas", "momentos", "diferencias"]) {
+    $("estado-" + bloque).textContent = "";
+    $("lista-" + bloque).replaceChildren();
+  }
+  cargarNotas(id);
+  const tareas = [["momentos", obtenerMomentos, pintarMomentos, "momentos"], ["diferencias", obtenerDiferencias, pintarDiferencias, "diferencias"]];
+  for (const [nombre, pedir, pintar, campo] of tareas) {
+    pedir(id).then((d) => { if (id === idAbierto) pintar(d[campo] || []); })
+      .catch((e) => { if (id === idAbierto) $("estado-" + nombre).textContent = e.message; });
+  }
+}
+
+function limpiarHerramientas() {
+  for (const nombre of ["notas", "momentos", "diferencias"]) {
+    $("estado-" + nombre).textContent = "";
+    $("lista-" + nombre).replaceChildren();
+  }
+  $("resumen-notas").textContent = "Notas del abogado";
+  $("resumen-momentos").textContent = "Momentos a revisar";
+  $("resumen-diferencias").textContent = "Diferencias a revisar";
+  $("informe-estado").textContent = "";
+  $("herramientas").querySelectorAll("details").forEach((d) => { d.open = false; });
+}
+
+// Se pide el enlace en cada clic (vence). Un <a> evita el bloqueo de ventanas emergentes.
+async function descargarInforme() {
+  const id = idAbierto;
+  if (!id) return;
+  $("btn-informe").disabled = true;
+  $("informe-estado").textContent = "Preparando informe...";
+  try {
+    const datos = await pedirInforme(id, $("campo-firma").value.trim());
+    const enlace = document.createElement("a");
+    enlace.href = datos.url;
+    enlace.download = datos.nombre || "informe.docx";
+    document.body.append(enlace);
+    enlace.click();
+    enlace.remove();
+    $("informe-estado").textContent = "Informe listo: " + (datos.nombre || "informe.docx");
+  } catch (e) {
+    $("informe-estado").textContent = e.message;
+  }
+  $("btn-informe").disabled = false;
+}
+
+// ---------------------------------------------------------------
 // Conversación por voz (mantener para hablar)
 // ---------------------------------------------------------------
 const MAX_GRABACION_MS = 28000;
@@ -515,7 +672,9 @@ const RELLENOS = [
   "Un momento, busco en la transcripción y en los documentos.",
   "Estoy comprobando las citas.",
 ];
-const audiosPregenerados = new Map(); // texto -> Audio
+const audiosFijos = new Map(); // "voz|texto" -> Audio listo o Promise en curso
+const CLAVE_VOZ = "voz_elegida";
+function vozElegida() { return $("sel-voz").value; }
 let vozGen = 0;       // sube al cortar: las reproducciones viejas se descartan
 let audioActual = null;
 let rellenoSiguiente = 0;
@@ -530,16 +689,19 @@ function estadoVoz(texto, esError) {
 
 function crearAudio(base64) { return new Audio("data:audio/mpeg;base64," + base64); }
 
-async function precargarRellenos() {
-  for (const texto of [...RELLENOS, TEXTO_NO_ENTENDI, TEXTO_SIN_INFO]) {
-    if (audiosPregenerados.has(texto)) continue;
-    audiosPregenerados.set(texto, null); // marca de "en curso"
-    try {
-      audiosPregenerados.set(texto, crearAudio((await pedirVoz(texto)).audio_base64));
-    } catch (e) {
-      audiosPregenerados.delete(texto); // sin relleno; el modo voz sigue
-    }
+// Los audios fijos se generan solo cuando se necesitan (hay un cupo diario de voz).
+// Devuelve el Audio si ya está listo (o null y lo empieza a generar); con esperar=true espera.
+function audioFijo(texto, esperar) {
+  const clave = vozElegida() + "|" + texto;
+  const guardado = audiosFijos.get(clave);
+  if (guardado instanceof Audio) return esperar ? Promise.resolve(guardado) : guardado;
+  let promesa = guardado;
+  if (!promesa) {
+    promesa = pedirVoz(texto).then((r) => { const au = crearAudio(r.audio_base64); audiosFijos.set(clave, au); return au; });
+    promesa.catch(() => audiosFijos.delete(clave));
+    audiosFijos.set(clave, promesa);
   }
+  return esperar ? promesa : null;
 }
 
 function detenerVoz() {
@@ -600,6 +762,7 @@ async function iniciarGrabacion() {
     estadoVoz(e.name === "NotAllowedError" ? "Permiso de micrófono denegado." : e.name === "NotFoundError" ? "No se encontró un micrófono." : e.message, true);
     return;
   }
+  audioFijo(RELLENOS[rellenoSiguiente % RELLENOS.length], false); // se genera mientras habla
   if (!quiereGrabar) return; // soltó antes de que empezara
   trozos = [];
   grabador = new MediaRecorder(flujoMic, { mimeType: "audio/webm;codecs=opus" });
@@ -631,25 +794,33 @@ async function procesarGrabacion(blob) {
     const pregunta = (texto || "").trim();
     if (!pregunta) {
       estadoVoz("No se entendió nada. Intente de nuevo.");
-      const a = audiosPregenerados.get(TEXTO_NO_ENTENDI);
+      const a = await audioFijo(TEXTO_NO_ENTENDI, true).catch(() => null);
       if (a) { estadoVoz("Hablando…"); await reproducir(a); }
       return;
     }
     // Relleno en paralelo a la pregunta
-    const relleno = audiosPregenerados.get(RELLENOS[rellenoSiguiente++ % RELLENOS.length]);
+    const relleno = audioFijo(RELLENOS[rellenoSiguiente++ % RELLENOS.length], false);
     if (relleno) reproducir(relleno);
     estadoVoz("Pensando…");
     const datos = await enviarPregunta(pregunta, false);
     if (relleno) relleno.pause();
     if (!datos || gen !== vozGen || generacion !== generacionChat) return;
-    const fijo = audiosPregenerados.get(TEXTO_SIN_INFO);
-    if (datos.respuesta.trim() === TEXTO_SIN_INFO && fijo) { estadoVoz("Hablando…"); await reproducir(fijo); }
+    const fijo = datos.respuesta.trim() === TEXTO_SIN_INFO ? await audioFijo(TEXTO_SIN_INFO, true).catch(() => null) : null;
+    if (fijo) { estadoVoz("Hablando…"); await reproducir(fijo); }
     else await hablarRespuesta(datos.respuesta, gen);
   } catch (e) {
     estadoVoz(e.message, true);
     return;
   }
   if (gen === vozGen && !quiereGrabar && !$("voz-estado").classList.contains("error")) estadoVoz("");
+}
+
+function iniciarSelectorVoz() {
+  try { const g = localStorage.getItem(CLAVE_VOZ); if (g && ["mia", "lupe", "andres"].includes(g)) $("sel-voz").value = g; } catch (e) { /* sin almacenamiento */ }
+  $("sel-voz").addEventListener("change", () => {
+    detenerVoz();
+    try { localStorage.setItem(CLAVE_VOZ, $("sel-voz").value); } catch (e) { /* sin almacenamiento */ }
+  });
 }
 
 function activarBotonVoz() {
@@ -724,4 +895,10 @@ $("form-subir").addEventListener("submit", manejarSubida);
 $("form-chat").addEventListener("submit", manejarPregunta);
 pintarSugerencias(PREGUNTAS_SUGERIDAS);
 activarBotonVoz();
+iniciarSelectorVoz();
+$("form-nota").addEventListener("submit", manejarNota);
+$("btn-informe").addEventListener("click", descargarInforme);
+$("ejemplo-nota").addEventListener("click", () => {
+  if (idAbierto && !$("btn-preguntar").disabled) enviarPregunta("Anota en el informe que debo pedir copia del expediente", false);
+});
 refrescarLista();

@@ -53,6 +53,35 @@
       <section id="col-centro">
         <h3>Hechos</h3>
         <ul id="lista-hechos" class="desplazable"></ul>
+        <div id="herramientas">
+          <details name="herr">
+            <summary id="resumen-notas">Notas del abogado</summary>
+            <div class="herr-contenido">
+              <p class="nota">Escritas por usted. El sistema no las comprueba ni las usa como fuente.</p>
+              <ul id="lista-notas"></ul>
+              <form id="form-nota">
+                <input type="text" id="campo-nota" maxlength="1000" placeholder="Escriba una nota" autocomplete="off">
+                <label><input type="checkbox" id="nota-con-minuto"> Incluir el minuto actual del video</label>
+                <button type="submit" id="btn-nota">Agregar nota</button>
+              </form>
+              <p id="estado-notas"></p><p id="notas-estado"></p>
+              <p class="nota">Por el chat: <button type="button" id="ejemplo-nota" class="ejemplo">Anota en el informe que debo pedir copia del expediente</button></p>
+            </div>
+          </details>
+          <details name="herr">
+            <summary id="resumen-momentos">Momentos a revisar</summary>
+            <div class="herr-contenido"><p id="estado-momentos"></p><ul id="lista-momentos"></ul></div>
+          </details>
+          <details name="herr">
+            <summary id="resumen-diferencias">Diferencias a revisar</summary>
+            <div class="herr-contenido"><p id="estado-diferencias"></p><ul id="lista-diferencias"></ul></div>
+          </details>
+          <div id="fila-informe">
+            <input type="text" id="campo-firma" maxlength="100" placeholder="Preparado por (opcional)">
+            <button type="button" id="btn-informe">Descargar informe (Word)</button>
+            <span id="informe-estado"></span>
+          </div>
+        </div>
       </section>
 
       <section id="col-derecha">
@@ -73,6 +102,7 @@
           <div id="chat-mensajes" class="desplazable"></div>
           <div id="barra-voz">
             <button type="button" id="btn-voz" title="Mantenga presionado para hablar (o la barra espaciadora)">🎤 Mantener para hablar</button>
+            <label>Voz <select id="sel-voz"><option value="mia">Mia</option><option value="lupe">Lupe</option><option value="andres">Andrés</option></select></label>
             <span id="voz-estado" aria-live="polite"></span>
           </div>
           <p id="chat-estado"></p>

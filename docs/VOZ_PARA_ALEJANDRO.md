@@ -45,7 +45,7 @@ const RELLENOS = [
   'Un momento, busco en la transcripción y en los documentos.',
   'Estoy comprobando las citas.',
 ]
-const cacheAudios = new Map() // texto -> Audio (se comparte entre audiencias)
+const cacheAudios = new Map() // 'voz|texto' -> Audio o Promise (ver sección 7: no se pre-generan)
 
 const aAudio = (b64) => new Audio(`data:audio/mpeg;base64,${b64}`)
 const partirFrases = (t) =>
@@ -221,3 +221,138 @@ const voz = useConversacionVoz(enviar) // enviar(pregunta) -> datos | null
 - No hice modo manos libres (corte por silencio); solo mantener para hablar.
 - Si `/voz/hablar` falla, el hook solo muestra el error; el texto sigue funcionando.
 - Probado contra la API de AWS con Chrome y un micrófono falso (`pregunta.mp3`): grabar, transcribir, relleno, respuesta y voz por frases.
+
+
+---
+
+# Ampliación: voces, notas, momentos, diferencias, informe y límite de uso
+
+Todo probado en `frontend-prueba/app.js` contra AWS. Rutas 6, 14, 15, 16 y cambios en 7 y 12 de `CONTRATO_API.md`.
+
+## 6. `api/cliente.js`: rutas nuevas
+
+```js
+hablar: (texto, voz = 'mia') => pedir('POST', '/voz/hablar', { texto, voz }), // voz en minúsculas: mia | lupe | andres
+listarNotas: (id) => pedir('GET', `${rutaDe(id)}/notas`),                    // { notas: [...] }
+crearNota: (id, texto, inicioSeg) =>
+  pedir('POST', `${rutaDe(id)}/notas`, inicioSeg == null ? { texto } : { texto, inicio_seg: inicioSeg }),
+borrarNota: (id, notaId) => pedir('POST', `${rutaDe(id)}/notas/${encodeURIComponent(notaId)}/borrar`),
+obtenerMomentos: (id) => pedir('GET', `${rutaDe(id)}/momentos`),
+obtenerDiferencias: (id) => pedir('GET', `${rutaDe(id)}/diferencias`), // si ya la tiene, no la duplique
+pedirInforme: (id, preparadoPor) =>
+  pedir('POST', `${rutaDe(id)}/informe`, preparadoPor ? { preparado_por: preparadoPor } : {}),
+```
+
+**Límite diario (429).** Dentro de `pedir`, después de leer `datos`:
+
+```js
+if (respuesta.status === 429 && !datos?.error) {
+  throw new ErrorApi('LIMITE_DE_USO', 'Hay demasiadas solicitudes seguidas. Espere unos segundos e intente de nuevo.')
+}
+```
+
+El 429 de la app trae `error.mensaje` (código `LIMITE_DE_USO`): el código que ya tiene lo muestra. El de API Gateway llega sin `error` y por eso el texto propio. Las rutas que gastan son 2, 7, 12 y 13.
+
+## 7. Selector de voz y cupo diario de voz
+
+Hay 600 llamadas de voz al día para todos, así que **no pre-genere los rellenos al abrir cada audiencia**. En el hook:
+
+- Guarde la voz en `localStorage` con `try/catch` y pásela a `hablar(texto, voz)`.
+- Clave de cache `voz|texto`. Cambiar de voz corta lo que suena (`detener()`).
+- Genere un relleno solo cuando se usa el micrófono: al empezar a grabar lance `hablar` del siguiente relleno (sin esperar); cuando llega la transcripción, úselo si ya está listo y si no, siga sin relleno. "No te escuché bien" y "No hay información..." solo se generan cuando hacen falta.
+
+```js
+const [voz, setVoz] = useState(() => { try { return localStorage.getItem('voz') || 'mia' } catch { return 'mia' } })
+function elegirVoz(v) { setVoz(v); detener(); try { localStorage.setItem('voz', v) } catch {} }
+
+// devuelve el Audio si ya está listo (o null y lo empieza a generar); con esperar=true espera
+function audioFijo(texto, esperar) {
+  const clave = `${vozRef.current}|${texto}`
+  const g = cacheAudios.get(clave)
+  if (g instanceof Audio) return esperar ? Promise.resolve(g) : g
+  let p = g
+  if (!p) {
+    p = hablar(texto, vozRef.current).then((r) => { const a = aAudio(r.audio_base64); cacheAudios.set(clave, a); return a })
+    p.catch(() => cacheAudios.delete(clave))
+    cacheAudios.set(clave, p)
+  }
+  return esperar ? p : null
+}
+```
+
+Sustituya en el hook: el `useEffect` que pre-generaba por llamadas a `audioFijo(...)` (al empezar a grabar, el siguiente relleno sin esperar; para `NO_ENTENDI` y `SIN_INFO`, `await audioFijo(t, true).catch(() => null)`), y pase `vozRef.current` a `hablar` también en `hablarRespuesta`. `vozRef` es un `useRef` que se actualiza con `voz`.
+
+```jsx
+<select value={voz} onChange={(e) => elegirVoz(e.target.value)} aria-label="Voz">
+  <option value="mia">Mia</option><option value="lupe">Lupe</option><option value="andres">Andrés</option>
+</select>
+```
+
+## 8. Notas del abogado (ruta 14) y `nota_agregada` en el chat
+
+Dónde: un apartado plegable "Notas del abogado" (junto a hechos, no dentro del chat), con el rótulo "Escritas por usted. El sistema no las comprueba ni las usa como fuente."
+
+```jsx
+function Notas({ id, irA }) {
+  const [notas, setNotas] = useState([])
+  const [texto, setTexto] = useState('')
+  const [conMinuto, setConMinuto] = useState(false)
+  const [aviso, setAviso] = useState('')
+  const cargar = useCallback(() => listarNotas(id).then((d) => setNotas(d.notas)).catch((e) => setAviso(e.message)), [id])
+  useEffect(() => { cargar() }, [cargar])
+
+  async function agregar(ev) {
+    ev.preventDefault()
+    if (!texto.trim()) return
+    try {
+      await crearNota(id, texto.trim(), conMinuto ? Math.floor(videoRef.current.currentTime) : null)
+      setTexto(''); setAviso('Nota guardada'); cargar()
+    } catch (e) { setAviso(e.message) }
+  }
+  async function borrar(n) { try { await borrarNota(id, n.nota_id); cargar() } catch (e) { setAviso(e.message) } }
+  // render: <li>{n.inicio_seg != null && <button onClick={() => irA(n.inicio_seg)}>{aTexto(n.inicio_seg)}</button>} {n.texto} <button onClick={() => borrar(n)}>Borrar</button></li>
+}
+```
+
+Desde el chat: si la respuesta trae `nota_agregada` distinta de `null`, el servidor ya la guardó. En `Chat.jsx`, después de recibir `datos`:
+
+```js
+if (datos.nota_agregada) { refrescarNotas(); setAviso('Nota guardada') }
+```
+
+Esto aplica también por voz (el hook llama a `enviar`, que es el mismo camino). Muestre de ejemplo: "Anota en el informe que debo pedir copia del expediente" (en la prueba es un botón que lo envía al chat).
+
+## 9. Momentos a revisar (ruta 15)
+
+```js
+const SEGUNDOS_PREVIOS = 8 // para oír la pregunta
+const NOMBRES = { sin_respuesta_directa: 'Sin respuesta directa', pidio_repetir: 'Pidió repetir' }
+// por cada momento: tipo, descripcion, "Pregunta: «…»", "Respuesta: «…»" y un botón de minuto:
+<button onClick={() => irA(Math.max(0, m.inicio_seg - SEGUNDOS_PREVIOS))}>{aTexto(m.inicio_seg)}</button>
+```
+
+Lista vacía: "No se encontraron momentos para revisar". Describen lo que pasó, no interpretan: no agregue lenguaje de credibilidad.
+
+## 10. Diferencias a revisar (ruta 6)
+
+Si su pantalla ya la tiene, no la duplique. Si no: por cada una, `resultado` (`difiere` → "El documento dice otra cosa", `no_aparece` → "No aparece en el documento"), `dicho_en_audiencia`, `dice_el_documento`, documento + página (si `pagina` no es null), `explicacion` y el minuto clicable a `inicio_seg`. Nunca "contradicción", "mentira" ni "falso".
+
+## 11. Informe en Word (ruta 16)
+
+Pida el enlace **en cada clic** (vence). Para que el navegador no lo bloquee como ventana emergente, no use `window.open` después del `await`: use un `<a>` con `click()`.
+
+```js
+async function descargarInforme(id, firma) {
+  const { url, nombre } = await pedirInforme(id, firma?.trim())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nombre || 'informe.docx'
+  document.body.append(a); a.click(); a.remove()
+}
+```
+
+Un campo de texto opcional "Preparado por" (máx. 100 caracteres) y un botón "Descargar informe (Word)"; deshabilite el botón mientras espera y muestre `error.message` si falla. Probado: baja `informe.docx`, que abre como .docx con la firma y las notas.
+
+## 12. Cuándo cargar qué
+
+Al abrir una audiencia `lista`: hechos, turnos, enfoque, resumen, **notas, momentos y diferencias** (todas GET sin cupo de voz). La voz, el chat y el informe solo cuando la persona las usa.

@@ -89,3 +89,18 @@ h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
 #voz-estado { font-weight: bold; }
 #voz-estado.error { color: #900; background: none; border: none; padding: 0; }
 #en-vivo { max-height: 9.5em; overflow-y: auto; flex: none; }
+
+#herramientas { flex: none; border-top: 1px solid #ccc; margin-top: 0.3rem; }
+#herramientas summary { cursor: pointer; font-weight: bold; padding: 0.15rem 0; }
+.herr-contenido { max-height: 26vh; overflow-y: auto; font-size: 0.9em; padding: 0.2rem 0.3rem; }
+.herr-contenido ul { margin: 0; }
+.herr-contenido li { padding: 0.2rem 0; border-bottom: 1px solid #eee; }
+#form-nota input[type=text] { width: 100%; box-sizing: border-box; }
+#form-nota label { display: block; font-size: 0.9em; }
+#fila-informe { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; padding: 0.2rem 0; }
+#fila-informe input { flex: 1; min-width: 8rem; }
+#informe-estado, #notas-estado { font-size: 0.85em; }
+#estado-notas:empty, #estado-momentos:empty, #estado-diferencias:empty { display: none; }
+.ejemplo { font-size: 0.9em; cursor: pointer; text-align: left; }
+#barra-voz { flex-wrap: wrap; }
+#barra-voz label { font-size: 0.9em; }
