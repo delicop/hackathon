@@ -73,6 +73,19 @@ h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
 
 .etiqueta { background: #1d2b3a; color: #fff; padding: 0.1rem 0.5rem; border-radius: 0.8rem; font-size: 0.85em; margin-left: 0.5rem; }
 .aviso { font-size: 0.85em; color: #666; font-style: italic; margin-bottom: 0.2rem; }
-#sugerencias { max-height: 22vh; overflow-y: auto; }
+#sugerencias { max-height: 16vh; overflow-y: auto; }
 #sugerencias button { display: block; width: 100%; text-align: left; white-space: normal; margin: 0 0 0.25rem; }
 #enfoque-estado:empty { display: none; }
+
+#ficha { flex: none; border: 1px solid #ccc; margin-bottom: 0.3rem; }
+#ficha summary { cursor: pointer; font-weight: bold; padding: 0.2rem 0.4rem; }
+#ficha-contenido { max-height: 24vh; overflow-y: auto; padding: 0.3rem 0.5rem; font-size: 0.9em; }
+#ficha-contenido h4 { margin: 0.4rem 0 0.2rem; }
+#ficha-personas { margin: 0; }
+#ficha-personas li { padding: 0.1rem 0; }
+#barra-voz { flex: none; display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0; }
+#btn-voz { padding: 0.4rem 0.8rem; font-size: 1em; cursor: pointer; border: 2px solid #1d2b3a; background: #fff; border-radius: 0.4rem; user-select: none; touch-action: none; }
+#btn-voz.grabando { background: #c00; color: #fff; border-color: #c00; }
+#voz-estado { font-weight: bold; }
+#voz-estado.error { color: #900; background: none; border: none; padding: 0; }
+#en-vivo { max-height: 9.5em; overflow-y: auto; flex: none; }

@@ -59,9 +59,22 @@
         <h3>Preguntar sobre el caso</h3>
         <p id="chat-aviso">Las preguntas estarán disponibles cuando la audiencia esté lista.</p>
         <div id="chat-cuerpo" hidden>
+          <details id="ficha" hidden>
+            <summary>Ficha del caso</summary>
+            <div id="ficha-contenido">
+              <div id="ficha-resumen"></div>
+              <div id="ficha-fuente" class="fuente" hidden></div>
+              <h4>Quién es quién</h4>
+              <ul id="ficha-personas"></ul>
+            </div>
+          </details>
           <p id="enfoque-estado" class="nota"></p>
           <div id="sugerencias"></div>
           <div id="chat-mensajes" class="desplazable"></div>
+          <div id="barra-voz">
+            <button type="button" id="btn-voz" title="Mantenga presionado para hablar (o la barra espaciadora)">🎤 Mantener para hablar</button>
+            <span id="voz-estado" aria-live="polite"></span>
+          </div>
           <p id="chat-estado"></p>
           <form id="form-chat">
             <input type="text" id="campo-pregunta" placeholder="Escriba su pregunta" autocomplete="off">

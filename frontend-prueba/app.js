@@ -36,7 +36,10 @@ const listarAudiencias = () => pedirJson("GET", "/audiencias");
 const obtenerAudiencia = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id));
 const obtenerHechos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/hechos");
 const obtenerTurnos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/turnos");
-const preguntarAudiencia = (id, pregunta) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta });
+const preguntarAudiencia = (id, pregunta, historial) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta, historial });
+const obtenerResumen = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/resumen");
+const pedirVoz = (texto) => pedirJson("POST", "/voz/hablar", { texto });
+const pedirTranscripcion = (audioBase64) => pedirJson("POST", "/voz/escuchar", { audio_base64: audioBase64, formato: "webm" });
 const obtenerEnfoque = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/enfoque");
 const crearAudiencia = (cuerpo) => pedirJson("POST", "/audiencias", cuerpo);
 const procesarAudiencia = (id) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/procesar");
@@ -280,6 +283,8 @@ async function consultarEstado(id) {
       const elementos = pintarHechos(datos.hechos, hablantes, audiencia.desfase_seg || 0);
       seguidores.push(crearSeguidor($("lista-hechos"), datos.hechos, elementos, (i) => i));
       cargarEnfoque(id);
+      cargarResumen(id);
+      precargarRellenos();
       await cargarTurnos(id, hablantes);
       actualizarSeguimiento();
     }
@@ -295,6 +300,28 @@ async function consultarEstado(id) {
 }
 
 // Área del caso y preguntas sugeridas; si falla se quedan las fijas.
+async function cargarResumen(id) {
+  try {
+    const datos = await obtenerResumen(id);
+    if (id !== idAbierto || !datos.resumen) return;
+    const citas = datos.citas || [];
+    const fuente = $("ficha-fuente");
+    fuente.hidden = true;
+    $("ficha-resumen").replaceChildren();
+    pintarConMarcas($("ficha-resumen"), datos.resumen, citas, fuente);
+    const ul = $("ficha-personas");
+    ul.replaceChildren();
+    for (const p of datos.personas || []) {
+      const li = crearElemento("li");
+      li.append(crearElemento("strong", "", p.nombre), " \u2013 " + p.papel);
+      ul.append(li);
+    }
+    $("ficha").hidden = false;
+  } catch (e) {
+    // sin ficha
+  }
+}
+
 async function cargarEnfoque(id) {
   const aviso = $("enfoque-estado");
   aviso.textContent = "Cargando preguntas sugeridas...";
@@ -345,10 +372,17 @@ const PREGUNTAS_SUGERIDAS = [
   "¿Quién presenció los hechos?",
   "¿Qué medidas de protección hubo?",
 ];
-let generacionChat = 0; // cambia al cambiar de audiencia: descarta respuestas viejas
+let generacionChat = 0;
+let historialChat = []; // {pregunta, respuesta}; se envían los últimos 4
+const MAX_HISTORIAL = 4; // cambia al cambiar de audiencia: descarta respuestas viejas
 
 function limpiarChat() {
   generacionChat++;
+  historialChat = [];
+  detenerVoz();
+  $("ficha").hidden = true;
+  $("ficha").open = false;
+  $("voz-estado").textContent = "";
   $("chat-mensajes").replaceChildren();
   $("chat-estado").textContent = "";
   $("campo-pregunta").value = "";
@@ -377,9 +411,25 @@ function describirCita(cita) {
 
 // Video: salta. Documento: muestra nombre, página y fragmento en la caja de fuente.
 function activarCita(cita, cajaFuente) {
-  if (cita.fuente === "video") { saltarA(cita.inicio_seg); return; }
+  if (cita.fuente === "video") { detenerVoz(); saltarA(cita.inicio_seg); return; }
   cajaFuente.replaceChildren(crearElemento("strong", "", describirCita(cita) + ": "), cita.texto);
   cajaFuente.hidden = false;
+}
+
+// Cada marca [n] con cita es un botón; sin cita queda como texto.
+function pintarConMarcas(contenedor, textoPlano, citas, cajaFuente) {
+  for (const trozo of textoPlano.split(/(\[\d+\])/)) {
+    const m = /^\[(\d+)\]$/.exec(trozo);
+    const cita = m && citas.find((c) => c.numero === Number(m[1]));
+    if (cita) {
+      const b = crearElemento("button", "marca", trozo);
+      b.type = "button";
+      b.addEventListener("click", () => activarCita(cita, cajaFuente));
+      contenedor.append(b);
+    } else {
+      contenedor.append(trozo);
+    }
+  }
 }
 
 function pintarRespuesta(datos) {
@@ -393,19 +443,7 @@ function pintarRespuesta(datos) {
     texto.append(crearElemento("div", "aviso", AVISO_SIN_VEREDICTO));
     cuerpo = cuerpo.slice(AVISO_SIN_VEREDICTO.length).trimStart();
   }
-  // Cada marca [n] con cita es un botón; sin cita queda como texto.
-  for (const trozo of cuerpo.split(/(\[\d+\])/)) {
-    const m = /^\[(\d+)\]$/.exec(trozo);
-    const cita = m && citas.find((c) => c.numero === Number(m[1]));
-    if (cita) {
-      const b = crearElemento("button", "marca", trozo);
-      b.type = "button";
-      b.addEventListener("click", () => activarCita(cita, fuente));
-      texto.append(b);
-    } else {
-      texto.append(trozo);
-    }
-  }
+  pintarConMarcas(texto, cuerpo, citas, fuente);
   const lista = crearElemento("ul", "citas");
   for (const cita of citas) {
     const li = crearElemento("li");
@@ -415,21 +453,25 @@ function pintarRespuesta(datos) {
     li.append(b, " ", crearElemento("strong", "", describirCita(cita)), ": " + cita.texto);
     lista.append(li);
   }
-  agregarMensaje("respuesta", texto, lista, fuente);
+  return agregarMensaje("respuesta", texto, lista, fuente);
 }
 
+// Devuelve la respuesta (o null si falló o cambió la audiencia).
 async function enviarPregunta(pregunta, repetir) {
+  let respuestaFinal = null;
   const id = idAbierto;
   const generacion = generacionChat;
   if (!repetir) agregarMensaje("pregunta", pregunta);
   $("btn-preguntar").disabled = true;
   $("chat-estado").textContent = "Buscando en la audiencia...";
   try {
-    const datos = await preguntarAudiencia(id, pregunta);
-    if (generacion !== generacionChat) return;
+    const datos = await preguntarAudiencia(id, pregunta, historialChat.slice(-MAX_HISTORIAL));
+    if (generacion !== generacionChat) return null;
+    historialChat.push({ pregunta, respuesta: datos.respuesta });
     pintarRespuesta(datos);
+    respuestaFinal = datos;
   } catch (e) {
-    if (generacion !== generacionChat) return;
+    if (generacion !== generacionChat) return null;
     const reintentar = crearElemento("button", "", "Reintentar");
     reintentar.type = "button";
     const caja = agregarMensaje("error", e.message, " ", reintentar);
@@ -439,6 +481,7 @@ async function enviarPregunta(pregunta, repetir) {
     $("btn-preguntar").disabled = false;
     $("chat-estado").textContent = "";
   }
+  return respuestaFinal;
 }
 
 function manejarPregunta(evento) {
@@ -459,6 +502,167 @@ function pintarSugerencias(preguntas) {
     });
     $("sugerencias").append(b);
   }
+}
+
+// ---------------------------------------------------------------
+// Conversación por voz (mantener para hablar)
+// ---------------------------------------------------------------
+const MAX_GRABACION_MS = 28000;
+const TEXTO_NO_ENTENDI = "No te escuché bien, ¿puedes repetir?";
+const TEXTO_SIN_INFO = "No hay información sobre eso en el material de esta audiencia.";
+const RELLENOS = [
+  "Déjame revisar lo que dijo la testigo.",
+  "Un momento, busco en la transcripción y en los documentos.",
+  "Estoy comprobando las citas.",
+];
+const audiosPregenerados = new Map(); // texto -> Audio
+let vozGen = 0;       // sube al cortar: las reproducciones viejas se descartan
+let audioActual = null;
+let rellenoSiguiente = 0;
+let grabador = null, flujoMic = null, trozos = [], temporizadorMax = null;
+let quiereGrabar = false;
+
+function estadoVoz(texto, esError) {
+  const el = $("voz-estado");
+  el.textContent = texto;
+  el.classList.toggle("error", !!esError);
+}
+
+function crearAudio(base64) { return new Audio("data:audio/mpeg;base64," + base64); }
+
+async function precargarRellenos() {
+  for (const texto of [...RELLENOS, TEXTO_NO_ENTENDI, TEXTO_SIN_INFO]) {
+    if (audiosPregenerados.has(texto)) continue;
+    audiosPregenerados.set(texto, null); // marca de "en curso"
+    try {
+      audiosPregenerados.set(texto, crearAudio((await pedirVoz(texto)).audio_base64));
+    } catch (e) {
+      audiosPregenerados.delete(texto); // sin relleno; el modo voz sigue
+    }
+  }
+}
+
+function detenerVoz() {
+  vozGen++;
+  if (audioActual) { audioActual.pause(); audioActual = null; }
+}
+
+// Resuelve al terminar o al cortarse; nunca rechaza.
+function reproducir(audio) {
+  return new Promise((resolver) => {
+    audioActual = audio;
+    audio.currentTime = 0;
+    const fin = () => { audio.removeEventListener("ended", fin); audio.removeEventListener("pause", fin); audio.removeEventListener("error", fin); resolver(); };
+    audio.addEventListener("ended", fin);
+    audio.addEventListener("pause", fin);
+    audio.addEventListener("error", fin);
+    audio.play().catch(fin);
+  });
+}
+
+function partirFrases(texto) {
+  return texto.replace(/\[\d+\]/g, "").split(/(?<=[.!?:;])\s+/).map((f) => f.trim()).filter((f) => f.length > 1);
+}
+
+// Pide la voz de la frase i+1 mientras suena la i.
+async function hablarRespuesta(texto, gen) {
+  const frases = partirFrases(texto);
+  if (frases.length === 0) return;
+  let siguiente = pedirVoz(frases[0].slice(0, 1500));
+  for (let i = 0; i < frases.length && gen === vozGen; i++) {
+    let audio;
+    try { audio = crearAudio((await siguiente).audio_base64); } catch (e) { estadoVoz("No se pudo generar la voz: " + e.message, true); return; }
+    if (i + 1 < frases.length) { siguiente = pedirVoz(frases[i + 1].slice(0, 1500)); siguiente.catch(() => {}); }
+    if (gen !== vozGen) return;
+    estadoVoz("Hablando…");
+    await reproducir(audio);
+  }
+}
+
+function blobABase64(blob) {
+  return new Promise((resolver, rechazar) => {
+    const lector = new FileReader();
+    lector.onload = () => resolver(String(lector.result).split(",")[1]);
+    lector.onerror = () => rechazar(new Error("No se pudo leer la grabación"));
+    lector.readAsDataURL(blob);
+  });
+}
+
+async function iniciarGrabacion() {
+  if (quiereGrabar || !idAbierto) return;
+  quiereGrabar = true;
+  detenerVoz(); // barge-in
+  try {
+    if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error("Este navegador no permite grabar audio.");
+    if (!flujoMic) flujoMic = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    quiereGrabar = false;
+    estadoVoz(e.name === "NotAllowedError" ? "Permiso de micrófono denegado." : e.name === "NotFoundError" ? "No se encontró un micrófono." : e.message, true);
+    return;
+  }
+  if (!quiereGrabar) return; // soltó antes de que empezara
+  trozos = [];
+  grabador = new MediaRecorder(flujoMic, { mimeType: "audio/webm;codecs=opus" });
+  grabador.ondataavailable = (ev) => { if (ev.data.size) trozos.push(ev.data); };
+  const este = grabador;
+  grabador.onstop = () => procesarGrabacion(new Blob(trozos, { type: "audio/webm" }), este);
+  grabador.start();
+  $("btn-voz").classList.add("grabando");
+  estadoVoz("Escuchando…");
+  temporizadorMax = setTimeout(terminarGrabacion, MAX_GRABACION_MS);
+}
+
+function terminarGrabacion() {
+  quiereGrabar = false;
+  clearTimeout(temporizadorMax);
+  $("btn-voz").classList.remove("grabando");
+  if (grabador && grabador.state === "recording") grabador.stop();
+}
+
+async function procesarGrabacion(blob) {
+  grabador = null;
+  const id = idAbierto, generacion = generacionChat;
+  let gen = 0;
+  try {
+    estadoVoz("Pensando…");
+    const { texto } = await pedirTranscripcion(await blobABase64(blob));
+    if (generacion !== generacionChat) return;
+    gen = ++vozGen;
+    const pregunta = (texto || "").trim();
+    if (!pregunta) {
+      estadoVoz("No se entendió nada. Intente de nuevo.");
+      const a = audiosPregenerados.get(TEXTO_NO_ENTENDI);
+      if (a) { estadoVoz("Hablando…"); await reproducir(a); }
+      return;
+    }
+    // Relleno en paralelo a la pregunta
+    const relleno = audiosPregenerados.get(RELLENOS[rellenoSiguiente++ % RELLENOS.length]);
+    if (relleno) reproducir(relleno);
+    estadoVoz("Pensando…");
+    const datos = await enviarPregunta(pregunta, false);
+    if (relleno) relleno.pause();
+    if (!datos || gen !== vozGen || generacion !== generacionChat) return;
+    const fijo = audiosPregenerados.get(TEXTO_SIN_INFO);
+    if (datos.respuesta.trim() === TEXTO_SIN_INFO && fijo) { estadoVoz("Hablando…"); await reproducir(fijo); }
+    else await hablarRespuesta(datos.respuesta, gen);
+  } catch (e) {
+    estadoVoz(e.message, true);
+    return;
+  }
+  if (gen === vozGen && !quiereGrabar && !$("voz-estado").classList.contains("error")) estadoVoz("");
+}
+
+function activarBotonVoz() {
+  const b = $("btn-voz");
+  b.addEventListener("pointerdown", (ev) => { ev.preventDefault(); iniciarGrabacion(); });
+  for (const tipo of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(tipo, terminarGrabacion);
+  const esCampo = (el) => el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.code !== "Space" || ev.repeat || esCampo(ev.target) || $("chat-cuerpo").hidden) return;
+    ev.preventDefault();
+    iniciarGrabacion();
+  });
+  document.addEventListener("keyup", (ev) => { if (ev.code === "Space" && quiereGrabar) { ev.preventDefault(); terminarGrabacion(); } });
 }
 
 // ---------------------------------------------------------------
@@ -519,4 +723,5 @@ $("btn-refrescar").addEventListener("click", refrescarLista);
 $("form-subir").addEventListener("submit", manejarSubida);
 $("form-chat").addEventListener("submit", manejarPregunta);
 pintarSugerencias(PREGUNTAS_SUGERIDAS);
+activarBotonVoz();
 refrescarLista();
