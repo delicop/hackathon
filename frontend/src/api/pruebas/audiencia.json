@@ -1,0 +1,35 @@
+{
+  "audiencia_id": "aud_prueba",
+  "titulo": "Caso Carvajal Carvajal vs. Colombia - Judith Carvajal",
+  "estado": "lista",
+  "mensaje_error": null,
+  "creada_en": "2026-12-12T15:04:00Z",
+  "duracion_seg": 2062,
+  "desfase_seg": 926,
+  "video_url": null,
+  "hablantes": [
+    {
+      "hablante_id": "spk_0",
+      "nombre": "Representante de las víctimas"
+    },
+    {
+      "hablante_id": "spk_1",
+      "nombre": "Judith Carvajal (declarante)"
+    }
+  ],
+  "documentos": [
+    {
+      "nombre": "seriec_352_esp.pdf"
+    },
+    {
+      "nombre": "alefest.pdf"
+    },
+    {
+      "nombre": "alefrep.pdf"
+    }
+  ],
+  "totales": {
+    "hechos": 15,
+    "diferencias": 3
+  }
+}

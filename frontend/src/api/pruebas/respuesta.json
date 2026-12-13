@@ -1,0 +1,21 @@
+{
+  "respuesta": "Contó que en enero de 1999 recibía llamadas en las que ponían la grabación de un niño llorando [1]. La sentencia recoge que las llamadas llegaban a su casa y también a la emisora Radio Sur [2].",
+  "citas": [
+    {
+      "numero": 1,
+      "fuente": "video",
+      "inicio_seg": 898,
+      "texto": "colocan la grabación de un niño llorando",
+      "documento": null,
+      "pagina": null
+    },
+    {
+      "numero": 2,
+      "fuente": "documento",
+      "inicio_seg": null,
+      "texto": "las llamadas por vía telefónica se acentuaron tanto en su casa, como en la emisora Radio Sur",
+      "documento": "seriec_352_esp.pdf",
+      "pagina": 23
+    }
+  ]
+}
