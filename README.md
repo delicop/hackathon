@@ -26,11 +26,14 @@ El sistema señala y cita. No da veredictos, no califica a quien declara y no re
 
 ![Arquitectura en AWS: el navegador usa Amplify, API Gateway y S3; las funciones Lambda usan Transcribe, EventBridge, DynamoDB y un modelo de lenguaje](imagenes/arquitectura.svg)
 
-1. El navegador pide crear la audiencia y recibe enlaces temporales de subida.
-2. El video y los PDF van directo a S3, sin pasar por nuestro código.
-3. Una función Lambda le pide la transcripción a Amazon Transcribe, con el tiempo de cada palabra y los hablantes separados.
-4. Cuando Transcribe termina, EventBridge activa la función que extrae los hechos con el modelo de lenguaje.
-5. El resultado queda en DynamoDB y S3, y la audiencia aparece como lista.
+Los números son los del diagrama:
+
+1. Amplify entrega la aplicación al navegador.
+2. El navegador pide crear la audiencia y la API le devuelve enlaces temporales de subida.
+3. El video y los PDF van directo a S3, sin pasar por nuestro código.
+4. Al confirmar la subida, una función Lambda le pide la transcripción a Amazon Transcribe, con el tiempo de cada palabra y los hablantes separados.
+5. Cuando Transcribe termina, EventBridge activa la función que extrae los hechos con el modelo de lenguaje y comprueba cada cita. El resultado queda en DynamoDB y S3.
+6. Cada pregunta se responde con fragmentos del material de esa audiencia y con citas comprobadas.
 
 ### Por qué se puede confiar en las citas
 
