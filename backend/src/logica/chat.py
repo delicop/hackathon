@@ -28,7 +28,9 @@ credibilidad o la sinceridad de alguien. Si solo puedes contestar una parte, con
 punto, la marca de su cita: [1]. Si lleva varias, [1][2]. No escribas frases sin marca. No \
 menciones los fragmentos ni comentes lo que falta en ellos: quien lee no los ve.
 5. Cada marca corresponde a una cita con ese `numero`, y cada cita se usa en la respuesta. \
-`fragmento` es el número del fragmento. `texto` es un trozo seguido copiado letra por letra de \
+Numera las citas 1, 2, 3... en el orden en que aparecen. `fragmento` es el número del fragmento \
+de donde copias el texto; ese número nunca va entre corchetes. Ejemplo: si la única cita sale \
+del fragmento 4, la respuesta lleva [1] y la cita es {"numero": 1, "fragmento": 4, ...}. `texto` es un trozo seguido copiado letra por letra de \
 ese fragmento, de entre 3 y 40 palabras, que por sí solo respalde la frase: sin resumir, sin \
 corregir errores, sin puntos suspensivos y sin la etiqueta del hablante (spk_0:).
 6. Atribuye siempre: "la declarante dice que...", "el documento señala que...". No des por \
@@ -45,14 +47,17 @@ ESQUEMA = {
             "type": "boolean",
             "description": "Si los fragmentos contestan la pregunta",
         },
-        "respuesta": {"type": "string", "description": "Con marcas [n], o vacía"},
+        "respuesta": {
+            "type": "string",
+            "description": "Cada frase termina con la marca [numero] de su cita, o vacía",
+        },
         "citas": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
-                    "numero": {"type": "integer"},
-                    "fragmento": {"type": "integer"},
+                    "numero": {"type": "integer", "description": "1, 2, 3... Es el de la marca"},
+                    "fragmento": {"type": "integer", "description": "De dónde se copia"},
                     "texto": {"type": "string", "description": "Copia literal del fragmento"},
                 },
                 "required": ["numero", "fragmento", "texto"],
@@ -187,8 +192,15 @@ def revisar(salida, fragmentos):
     marcas = re.findall(r"\[([\d\s,;–-]+)\]", respuesta)
     if not all(re.fullmatch(r"[0-9]+", m) for m in marcas):
         raise RespuestaInvalida("cada marca debe llevar un solo número, como [1][2]")
+    if not marcas:
+        raise RespuestaInvalida(
+            "la respuesta no tiene ninguna marca: cada frase debe terminar con [1], [2]..."
+        )
     if {int(m) for m in marcas} != set(numeros):
-        raise RespuestaInvalida("las marcas de la respuesta y las citas no coinciden")
+        raise RespuestaInvalida(
+            f"las marcas {sorted({int(m) for m in marcas})} no coinciden con los números de "
+            f"las citas {sorted(numeros)}"
+        )
     if any(not re.search(r"\[\d+\]", f) for f in separar_frases(respuesta)):
         raise RespuestaInvalida("hay una frase sin marca de cita")
     if VALORACIONES.search(ENTRE_COMILLAS.sub("", simplificar(respuesta))):

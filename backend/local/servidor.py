@@ -17,6 +17,7 @@ HOST = os.environ.get("HOST_LOCAL", "127.0.0.1")  # 0.0.0.0 para abrirlo a la re
 DIRECCION = os.environ.get("DIRECCION", "localhost")  # la IP de este PC si se abre
 PUERTO = int(os.environ.get("PUERTO", "8000"))
 PUERTO_S3 = int(os.environ.get("PUERTO_S3", "9000"))
+MODELO_LOCAL = os.environ.get("MODELO_LOCAL", "claude-cli")  # claude-cli, bedrock o anthropic
 
 
 class Puente(BaseHTTPRequestHandler):
@@ -50,6 +51,30 @@ class Puente(BaseHTTPRequestHandler):
         self.wfile.write(salida)
 
     do_GET = do_POST = do_PUT = do_OPTIONS = atender
+
+
+def conectar_modelo(nombre):
+    """Elige qué responde en lugar de Bedrock y devuelve su descripción."""
+    from servicios import modelo
+
+    if nombre == "claude-cli":
+        import modelo_local
+
+        modelo.pedir_json = modelo_local.pedir_json
+        return "claude -p, modelo sonnet (tu sesión de Claude Code)"
+    if nombre == "bedrock":
+        import modelo_bedrock
+
+        identificador = modelo_bedrock.conectar()
+        return f"Bedrock real: {identificador}, perfil {modelo_bedrock.PERFIL} (gasta créditos)"
+    if nombre == "anthropic":
+        import modelo_anthropic
+
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise SystemExit("MODELO_LOCAL=anthropic necesita la variable ANTHROPIC_API_KEY")
+        modelo.pedir_json = modelo_anthropic.pedir_json
+        return f"API de Anthropic: {modelo_anthropic.MODELO}"
+    raise SystemExit(f"MODELO_LOCAL={nombre!r} no existe: usa claude-cli, bedrock o anthropic")
 
 
 def codificador_h264():
@@ -95,18 +120,18 @@ if __name__ == "__main__":
     # Cada aviso sale al momento, aunque la consola sea un archivo o una tubería.
     sys.stdout.reconfigure(line_buffering=True)
     entorno.iniciar(PUERTO_S3, HOST, DIRECCION)
+    descripcion = conectar_modelo(MODELO_LOCAL)
     import buscador_local
-    import modelo_local
     import simulador
     from entradas import api
-    from servicios import almacen, buscador, modelo, repositorio
+    from servicios import almacen, buscador, repositorio
 
     api.lanzar_proceso = simulador.lanzar
     buscador.buscar = buscador_local.buscar
-    modelo.pedir_json = modelo_local.pedir_json
     audiencia = sembrar()
     print(f"API local:          http://{DIRECCION}:{PUERTO}")
     print(f"Audiencia de prueba: {audiencia}")
+    print(f"Modelo del chat:     {descripcion}")
     print("Todo vive en memoria: al cerrar (Ctrl+C) se borra.")
     try:
         ThreadingHTTPServer((HOST, PUERTO), Puente).serve_forever()

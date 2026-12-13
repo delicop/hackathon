@@ -9,6 +9,9 @@ CONEXION_SEG = 2
 MAXIMO_TOKENS = 4096
 HERRAMIENTA = "entregar"
 
+# De dónde salen las credenciales. En Lambda, las del rol; local/ la cambia por un perfil.
+sesion = boto3.Session()
+
 
 def pedir_json(sistema, mensaje, esquema, segundos):
     """Pide una respuesta con la forma de `esquema` y la devuelve como diccionario.
@@ -50,7 +53,7 @@ def pedir_json(sistema, mensaje, esquema, segundos):
 
 def _cliente(segundos):
     """Uno por llamada: el tiempo máximo solo se puede fijar al crearlo."""
-    return boto3.client(
+    return sesion.client(
         "bedrock-runtime",
         region_name=os.environ.get("AWS_REGION", "us-east-1"),
         config=Config(
