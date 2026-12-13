@@ -6,7 +6,8 @@ Un fragmento es {fuente, inicio_seg, texto, documento, pagina}. Si `fuente` es "
 import re
 import secrets
 import time
-import unicodedata
+
+from logica.textos import buscar_literal, simplificar, usa_valoracion
 
 SIN_INFORMACION = "No hay información sobre eso en el material de esta audiencia."
 MINIMO_REINTENTO_SEG = 5
@@ -70,8 +71,6 @@ ESQUEMA = {
 }
 
 LINEA = re.compile(r"\[inicio_seg=(\d+)\] (?:(spk_\w+): )?(.*)")
-VALORACIONES = re.compile(r"\b(?:mentir\w*|mient[ae]\w*|mint\w*|fals[oa]s?|falsedad\w*|contradi\w*)")
-ENTRE_COMILLAS = re.compile(r'"[^"]*"')
 # Fin de frase, con las marcas que hayan quedado después del punto.
 FIN_DE_FRASE = re.compile(
     r"[.!?][\"”»)]?(?:\s*\[\d+\])*\s+(?=[A-ZÁÉÍÓÚÑ¿¡\"“«(])|\n+"
@@ -203,7 +202,7 @@ def revisar(salida, fragmentos):
         )
     if any(not re.search(r"\[\d+\]", f) for f in separar_frases(respuesta)):
         raise RespuestaInvalida("hay una frase sin marca de cita")
-    if VALORACIONES.search(ENTRE_COMILLAS.sub("", simplificar(respuesta))):
+    if usa_valoracion(respuesta):
         raise RespuestaInvalida("usa una palabra de valoración fuera de comillas")
 
     comprobadas, motivos = {}, []
@@ -271,13 +270,12 @@ def ubicar_cita(cita, fragmentos):
 
     fragmento = fragmentos[n - 1]
     original, lineas = _separar_lineas(fragmento)
-    donde, posiciones = _simplificar(original)
-    hallado = re.search(_con_bordes(buscado, fragmento["fuente"]), donde)
+    hallado = buscar_literal(texto, original, fragmento["fuente"])
     if not hallado:
         raise RespuestaInvalida(
             f"el texto de la cita {cita['numero']} no está tal cual en el fragmento {n}"
         )
-    desde, hasta = posiciones[hallado.start()], posiciones[hallado.end() - 1] + 1
+    desde, hasta = hallado
     es_video = fragmento["fuente"] == "video"
     return {
         "fuente": fragmento["fuente"],
@@ -286,16 +284,6 @@ def ubicar_cita(cita, fragmentos):
         "documento": None if es_video else fragmento["documento"],
         "pagina": None if es_video else fragmento["pagina"],
     }
-
-
-def _con_bordes(buscado, fuente):
-    """Patrón que encuentra `buscado` sin aceptar que corte una palabra o un número."""
-    antes = r"(?<!\w)" if re.match(r"\w", buscado) else ""
-    despues = r"(?!\w)" if re.search(r"\w$", buscado) else ""
-    if fuente == "documento" and re.search(r"[^\W\d_]$", buscado):
-        # En los PDF el número de una nota al pie queda pegado a la palabra: "guerra29".
-        despues = r"(?=\d{1,3}(?!\w)|\W|$)"
-    return antes + re.escape(buscado) + despues
 
 
 def _separar_lineas(fragmento):
@@ -308,25 +296,3 @@ def _separar_lineas(fragmento):
         lineas.append((len(texto), int(inicio)))
         texto += dicho + "\n"
     return texto, lineas
-
-
-def simplificar(texto):
-    """Sin tildes, mayúsculas ni espacios de más, para comparar textos."""
-    return _simplificar(texto)[0]
-
-
-def _simplificar(texto):
-    """También devuelve, por cada letra del resultado, su posición en el original."""
-    letras, posiciones = [], []
-    for i, original in enumerate(texto):
-        for c in unicodedata.normalize("NFKD", original).lower():
-            if unicodedata.combining(c) or unicodedata.category(c) == "Cf":
-                continue
-            c = " " if c.isspace() else '"' if c in "“”«»" else "'" if c in "‘’" else c
-            if c == " " and (not letras or letras[-1] == " "):
-                continue
-            letras.append(c)
-            posiciones.append(i)
-    if letras and letras[-1] == " ":
-        letras.pop(), posiciones.pop()
-    return "".join(letras), posiciones

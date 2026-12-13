@@ -5,11 +5,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # backend/.env es opcional. Lo que ya venga en la terminal manda sobre el archivo.
+# Una línea `NOMBRE=` vacía no pisa nada, y se avisa si un nombre se repite (sin valores).
 if [ -f .env ]; then
+    repetidas=$(grep -oE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=' .env | tr -d ' \t=' | sort | uniq -d | tr '\n' ' ')
+    [ -n "$repetidas" ] && echo "Aviso: backend/.env repite: $repetidas(vale la última con valor)"
     antes=$(export -p)
     set -a
-    # shellcheck disable=SC1091
-    . ./.env
+    # shellcheck disable=SC1090
+    . <(grep -vE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=[[:space:]]*$' .env)
     set +a
     eval "$antes"
     echo "Cargado backend/.env"

@@ -1,8 +1,11 @@
-"""Carga en la API local el tramo real con los hechos escritos a mano y su transcripción.
+"""Carga en la API local el tramo real, su transcripción y sus hechos.
 
-Demostración: aún no los extrae el modelo (paso B3). Con la API encendida, desde backend/:
+Con la API encendida, desde backend/:
   uv run --no-project --python 3.12 --with boto3 python local/cargar_real.py ../material
+Con --hechos auto usa los que generó local/extraer_hechos.py (material/hechos_auto.json)
+en vez de los escritos a mano (material/hechos_borrador.json).
 """
+import argparse
 import json
 import os
 import sys
@@ -16,7 +19,8 @@ os.environ.update(
     BUCKET="audiencias-datos-local", TABLA="audiencias", S3_ESTILO="path",
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from logica.chat import simplificar
+from logica.normalizar import desde_whisper
+from logica.textos import simplificar
 from servicios import almacen, repositorio
 
 PDFS = ["seriec_352_esp.pdf", "alefest.pdf", "alefrep.pdf"]
@@ -43,27 +47,22 @@ def ubicar(borrador, segmentos):
     return [{"hecho_id": f"h_{i:04d}", **h} for i, h in enumerate(hechos, 1)]
 
 
-def a_turnos(segmentos):
-    """Whisper no separa hablantes: `hablante_id` queda en null.
-
-    Cada turno dura al menos 1 segundo, aunque empiece y termine en el mismo.
-    """
-    return [
-        {"inicio_seg": int(s["inicio"]), "fin_seg": max(int(s["fin"]), int(s["inicio"]) + 1),
-         "hablante_id": None, "texto": s["texto"]}
-        for s in segmentos
-    ]
-
-
 def subir(enlace, archivo):
     urllib.request.urlopen(urllib.request.Request(
         enlace["url"], data=archivo.read_bytes(), method="PUT", headers=enlace["encabezados"]))
 
 
-material = Path(sys.argv[1])
+opciones = argparse.ArgumentParser()
+opciones.add_argument("material", type=Path)
+opciones.add_argument("--hechos", choices=["borrador", "auto"], default="borrador")
+args = opciones.parse_args()
+material = args.material
 segmentos = json.loads((material / "whisper.json").read_text())
-hechos = ubicar(json.loads((material / "hechos_borrador.json").read_text()), segmentos)
-turnos = a_turnos(segmentos)
+if args.hechos == "auto":
+    hechos = json.loads((material / "hechos_auto.json").read_text())
+else:
+    hechos = ubicar(json.loads((material / "hechos_borrador.json").read_text()), segmentos)
+turnos = desde_whisper(segmentos)
 solicitud = {
     "titulo": "Caso Carvajal Carvajal vs. Colombia - Judith Carvajal",
     "video": {"nombre": "tramo.mp4", "tipo": "video/mp4"},

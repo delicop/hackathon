@@ -7,7 +7,8 @@ from collections import Counter
 
 import pypdfium2
 
-from logica.chat import linea_de_turno, simplificar
+from logica.chat import linea_de_turno
+from logica.textos import simplificar
 from servicios import almacen, repositorio
 
 BLOQUE_SEG = 90

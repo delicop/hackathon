@@ -1,0 +1,59 @@
+"""Comparar textos citados contra el original, sin tildes, mayúsculas ni espacios de más."""
+import re
+import unicodedata
+
+VALORACIONES = re.compile(r"\b(?:mentir\w*|mient[ae]\w*|mint\w*|fals[oa]s?|falsedad\w*|contradi\w*)")
+ENTRE_COMILLAS = re.compile(r'"[^"]*"')
+
+
+def buscar_literal(citado, original, fuente="video"):
+    """Posición (desde, hasta) de `citado` en `original`, o None si no está tal cual.
+
+    Las palabras deben estar seguidas y en el mismo orden; no se aceptan palabras ni
+    números cortados. En documentos se tolera la nota al pie pegada a la última palabra.
+    """
+    buscado = simplificar(citado)
+    if not buscado:
+        return None
+    donde, posiciones = _simplificar(original)
+    hallado = re.search(_con_bordes(buscado, fuente), donde)
+    if not hallado:
+        return None
+    return posiciones[hallado.start()], posiciones[hallado.end() - 1] + 1
+
+
+def usa_valoracion(texto):
+    """Si dice mentira, falso, contradicción o derivadas fuera de comillas."""
+    return bool(VALORACIONES.search(ENTRE_COMILLAS.sub("", simplificar(texto))))
+
+
+def _con_bordes(buscado, fuente):
+    """Patrón que encuentra `buscado` sin aceptar que corte una palabra o un número."""
+    antes = r"(?<!\w)" if re.match(r"\w", buscado) else ""
+    despues = r"(?!\w)" if re.search(r"\w$", buscado) else ""
+    if fuente == "documento" and re.search(r"[^\W\d_]$", buscado):
+        # En los PDF el número de una nota al pie queda pegado a la palabra: "guerra29".
+        despues = r"(?=\d{1,3}(?!\w)|\W|$)"
+    return antes + re.escape(buscado) + despues
+
+
+def simplificar(texto):
+    """Sin tildes, mayúsculas ni espacios de más, para comparar textos."""
+    return _simplificar(texto)[0]
+
+
+def _simplificar(texto):
+    """También devuelve, por cada letra del resultado, su posición en el original."""
+    letras, posiciones = [], []
+    for i, original in enumerate(texto):
+        for c in unicodedata.normalize("NFKD", original).lower():
+            if unicodedata.combining(c) or unicodedata.category(c) == "Cf":
+                continue
+            c = " " if c.isspace() else '"' if c in "“”«»" else "'" if c in "‘’" else c
+            if c == " " and (not letras or letras[-1] == " "):
+                continue
+            letras.append(c)
+            posiciones.append(i)
+    if letras and letras[-1] == " ":
+        letras.pop(), posiciones.pop()
+    return "".join(letras), posiciones
