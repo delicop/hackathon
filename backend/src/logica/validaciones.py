@@ -1,4 +1,4 @@
-"""Reglas de lo que se acepta del cliente (rutas 1, 7, 12 y 13)."""
+"""Reglas de lo que se acepta del cliente."""
 import base64
 import binascii
 import re
@@ -8,6 +8,10 @@ MAXIMO_TURNOS = 4
 MAXIMO_RESPUESTA_HISTORIAL = 4000  # más largo se rechaza; luego se recorta para el modelo
 MAXIMO_TEXTO_VOZ = 1500
 MAXIMO_AUDIO_BYTES = 3 * 1024 * 1024  # 30 s de WAV a 16 kHz son ~1 MB; Lambda acepta 6 MB
+MAXIMO_NOTA = 1000
+MAXIMO_SEGUNDO = 1_000_000
+MAXIMO_PREPARADO_POR = 100
+VOCES = ("mia", "lupe", "andres")  # la primera es la voz por defecto
 FORMATOS_AUDIO = ("webm", "ogg", "wav")
 
 
@@ -95,6 +99,40 @@ def validar_texto_voz(cuerpo):
     if len(texto) > MAXIMO_TEXTO_VOZ:
         raise SolicitudInvalida(f"texto no puede pasar de {MAXIMO_TEXTO_VOZ} caracteres")
     return texto
+
+
+def validar_voz(cuerpo):
+    voz = cuerpo.get("voz")
+    if voz is None:
+        return VOCES[0]
+    if voz not in VOCES:
+        raise SolicitudInvalida(f"voz debe ser una de: {', '.join(VOCES)}")
+    return voz
+
+
+def validar_nota(cuerpo):
+    """Devuelve (texto, inicio_seg o None)."""
+    texto = texto_obligatorio(cuerpo, "texto", "texto")
+    if len(texto) > MAXIMO_NOTA:
+        raise SolicitudInvalida(f"texto no puede pasar de {MAXIMO_NOTA} caracteres")
+    inicio = cuerpo.get("inicio_seg")
+    if inicio is not None and (type(inicio) is not int or not 0 <= inicio <= MAXIMO_SEGUNDO):
+        raise SolicitudInvalida("inicio_seg debe ser un entero mayor o igual a 0")
+    return texto, inicio
+
+
+def validar_preparado_por(cuerpo):
+    """Texto limpio o None. El cuerpo y el campo son opcionales."""
+    if not isinstance(cuerpo, dict):
+        raise SolicitudInvalida("El cuerpo debe ser un objeto JSON")
+    nombre = cuerpo.get("preparado_por")
+    if nombre is None:
+        return None
+    if not isinstance(nombre, str) or len(nombre.strip()) > MAXIMO_PREPARADO_POR:
+        raise SolicitudInvalida(
+            f"preparado_por debe ser texto de hasta {MAXIMO_PREPARADO_POR} caracteres"
+        )
+    return " ".join(nombre.split()) or None
 
 
 def validar_audio(cuerpo):

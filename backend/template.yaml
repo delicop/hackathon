@@ -28,6 +28,25 @@ Parameters:
     Default: hackathon/anthropic-api-key
     Description: Nombre del secreto con la clave. La clave nunca va en el template.
 
+  LimitePreguntas:
+    Type: Number
+    Default: 300
+    Description: Preguntas al chat por día (hora de Colombia). Al pasar, 429 LIMITE_DE_USO.
+  LimiteProcesamientos:
+    Type: Number
+    Default: 10
+    Description: Audiencias que se pueden procesar por día.
+  LimiteVoz:
+    Type: Number
+    Default: 600
+    Description: Llamadas de voz por día (hablar y escuchar suman juntas).
+  LlamadasPorSegundo:
+    Type: Number
+    Default: 20
+  RafagaDeLlamadas:
+    Type: Number
+    Default: 40
+
 Globals:
   Function:
     Runtime: python3.12
@@ -52,6 +71,9 @@ Resources:
       Name: audiencias-api
       Tags:
         proyecto: hackathon-zuma
+      DefaultRouteSettings:
+        ThrottlingRateLimit: !Ref LlamadasPorSegundo
+        ThrottlingBurstLimit: !Ref RafagaDeLlamadas
       CorsConfiguration:
         AllowOrigins: ["*"]
         AllowMethods: [GET, POST, OPTIONS]
@@ -68,7 +90,9 @@ Resources:
       Environment:
         Variables:
           FUNCION_INICIAR: !Ref IniciarFunction
-          VOZ_POLLY: Mia
+          LIMITE_PREGUNTAS: !Ref LimitePreguntas
+          LIMITE_PROCESAMIENTOS: !Ref LimiteProcesamientos
+          LIMITE_VOZ: !Ref LimiteVoz
           MOTOR_POLLY: neural
           IDIOMA_ESCUCHA: es-US
       Events:
@@ -104,6 +128,7 @@ Resources:
               Action: [s3:GetObject, s3:PutObject]
               Resource:
                 - !Sub arn:aws:s3:::${Bucket}/videos/*
+                - !Sub arn:aws:s3:::${Bucket}/informes/*
                 - !Sub arn:aws:s3:::${Bucket}/documentos/*
                 - !Sub arn:aws:s3:::${Bucket}/indice/*
             - Effect: Allow

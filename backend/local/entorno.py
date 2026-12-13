@@ -20,6 +20,9 @@ def iniciar(puerto_s3=9000, host="127.0.0.1", direccion="localhost"):
         TABLA="audiencias",
         S3_ESTILO="path",
     )
+    # Los topes diarios son para el enlace público; en local no estorban.
+    for variable in ("LIMITE_PREGUNTAS", "LIMITE_PROCESAMIENTOS", "LIMITE_VOZ"):
+        os.environ.setdefault(variable, "100000")
     servidor = ThreadedMotoServer(ip_address=host, port=puerto_s3, verbose=False)
     servidor.start()
     if puerto_s3 == 0:

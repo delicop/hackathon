@@ -9,7 +9,9 @@ import secrets
 
 from logica.textos import buscar_literal, claves_de_sonido, simplificar, suena_en, usa_valoracion
 
-SEGUNDOS = 90
+SEGUNDOS = 45
+INTENTOS = 3
+NO_SE_SABE = "sin nombre ni rol"
 LETRAS_POR_EXTREMO = 300  # de cada turno, el principio y el final: ahí se presenta a la gente
 MINUTOS_COMPLETOS = 5  # los primeros minutos van enteros
 MAXIMO_NOMBRE = 40
@@ -79,22 +81,38 @@ def identificar(turnos, hablantes, pedir_json, segundos=SEGUNDOS):
     `hablantes`: la lista de META ([{hablante_id, nombre}], con "Hablante N"); la devuelta tiene
     la misma forma y orden, con el nombre cambiado donde se pudo comprobar. `roles`:
     {hablante_id: rol} solo de los comprobados. `apoyos`: {hablante_id: {inicio_seg, cita}}.
-    Si el modelo falla, se propaga el error: quien llama decide.
+    Si el modelo falla en el primer intento, se propaga el error: quien llama decide.
+
+    A veces el modelo corta la lista o ensucia el final de una cita, y se pierden nombres que sí
+    están. Por eso se vuelve a preguntar mientras falte alguna etiqueta por comprobar.
     """
-    salida = pedir_json(SISTEMA, armar_mensaje(turnos), ESQUEMA, segundos)
-    propuestos = salida.get("hablantes") if isinstance(salida, dict) else None
+    mensaje = armar_mensaje(turnos)
+    ids = {h["hablante_id"] for h in hablantes}
+    hablan = ids & {t["hablante_id"] for t in turnos}
     texto, lineas = _texto_completo(turnos)
     claves_todo = claves_de_sonido(texto)
-    por_id = {}
-    descartados = {}
-    for p in propuestos if isinstance(propuestos, list) else []:
-        if not isinstance(p, dict) or p.get("hablante_id") not in {h["hablante_id"] for h in hablantes}:
-            continue
-        resultado, motivo = comprobar(p, texto, lineas, claves_todo)
-        if motivo:
-            descartados[p["hablante_id"]] = motivo
-        elif p["hablante_id"] not in por_id:
-            por_id[p["hablante_id"]] = resultado
+    por_id, descartados = {}, {}
+    for intento in range(1, INTENTOS + 1):
+        try:
+            salida = pedir_json(SISTEMA, mensaje, ESQUEMA, segundos)
+        except (TimeoutError, RuntimeError) as e:
+            if intento == 1:
+                raise
+            print(f"Hablantes: falló el intento {intento}: {e}")
+            break
+        propuestos = salida.get("hablantes") if isinstance(salida, dict) else None
+        for p in propuestos if isinstance(propuestos, list) else []:
+            if not isinstance(p, dict) or p.get("hablante_id") not in ids - por_id.keys():
+                continue
+            resultado, motivo = comprobar(p, texto, lineas, claves_todo)
+            if motivo:
+                descartados[p["hablante_id"]] = motivo
+            else:
+                por_id[p["hablante_id"]] = resultado
+                descartados.pop(p["hablante_id"], None)
+        # "Sin nombre ni rol" es una respuesta: el modelo dijo que no se sabe.
+        if all(i in por_id or descartados.get(i) == NO_SE_SABE for i in hablan):
+            break
     nuevos = [
         {"hablante_id": h["hablante_id"], "nombre": por_id.get(h["hablante_id"], {}).get("nombre")
          or h["nombre"]}
@@ -132,7 +150,7 @@ def comprobar(propuesto, texto, lineas, claves_todo):
     elif solo:
         mostrado = solo
     else:
-        return None, "sin nombre ni rol"
+        return None, NO_SE_SABE
     if usa_valoracion(mostrado):
         return None, "palabra de valoración"
     return {"nombre": mostrado, "rol": rol, "cita": cita, "inicio_seg": inicio_seg}, None

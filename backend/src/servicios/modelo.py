@@ -9,6 +9,8 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 
+from servicios import medicion
+
 CONEXION_SEG = 2
 MAXIMO_TOKENS = 4096
 HERRAMIENTA = "entregar"
@@ -26,10 +28,35 @@ def pedir_json(sistema, mensaje, esquema, segundos):
     if proveedor == "anthropic":
         from servicios import modelo_anthropic
 
-        return modelo_anthropic.pedir_json(sistema, mensaje, esquema, segundos)
+        return sin_cierres_sobrantes(
+            modelo_anthropic.pedir_json(sistema, mensaje, esquema, segundos)
+        )
     if proveedor != "bedrock":
         raise RuntimeError(f"MODELO_PROVEEDOR={proveedor!r} no existe: usa bedrock o anthropic")
-    return _pedir_bedrock(sistema, mensaje, esquema, segundos)
+    return sin_cierres_sobrantes(_pedir_bedrock(sistema, mensaje, esquema, segundos))
+
+
+def sin_cierres_sobrantes(valor):
+    """Quita el `}` o la `"` que el modelo a veces pega al final de los textos del JSON.
+
+    Pasa de vez en cuando y en todos los textos de la misma salida: "Mi nombre es Judith.}".
+    Sin esto, ninguna cita coincide con el original y se descartan todas. Solo se quita lo que
+    no tiene su pareja dentro del mismo texto.
+    """
+    if isinstance(valor, dict):
+        return {c: sin_cierres_sobrantes(v) for c, v in valor.items()}
+    if isinstance(valor, list):
+        return [sin_cierres_sobrantes(v) for v in valor]
+    if not isinstance(valor, str):
+        return valor
+    while True:
+        texto = valor.rstrip()
+        suelta = (texto.endswith("}") and texto.count("}") > texto.count("{")) or (
+            texto.endswith('"') and texto.count('"') % 2 == 1
+        )
+        if not suelta:
+            return valor
+        valor = texto[:-1]
 
 
 def _pedir_bedrock(sistema, mensaje, esquema, segundos):
@@ -59,7 +86,10 @@ def _pedir_bedrock(sistema, mensaje, esquema, segundos):
             },
         )
     except (ConnectTimeoutError, ReadTimeoutError) as e:
+        medicion.anotar_sin_medir()
         raise TimeoutError(f"El modelo no respondió en {segundos:.0f} s") from e
+    uso = r.get("usage") or {}
+    medicion.anotar(modelo, uso.get("inputTokens", 0), uso.get("outputTokens", 0))
     for bloque in r["output"]["message"]["content"]:
         if "toolUse" in bloque and r["stopReason"] != "max_tokens":
             return bloque["toolUse"]["input"]

@@ -6,8 +6,10 @@ la audiencia en `lista`. Cualquier falla la deja en `error` con un mensaje enten
 import time
 
 from entradas.api import calcular_enfoque
-from logica import diferencias, ficha, hablantes, hechos, normalizar
-from servicios import almacen, buscador, conocimiento, documentos, modelo, repositorio, transcriptor
+from logica import diferencias, ficha, hablantes, hechos, momentos, normalizar
+from servicios import (
+    almacen, buscador, conocimiento, documentos, medicion, modelo, repositorio, transcriptor,
+)
 
 
 class FallaEntendible(Exception):
@@ -46,6 +48,7 @@ def handler(evento, contexto=None):
 
 def procesar(meta):
     audiencia_id, inicio = meta["audiencia_id"], time.monotonic()
+    medicion.empezar()
 
     def avance(etapa):
         print(f"Procesar {audiencia_id}: {etapa} a los {time.monotonic() - inicio:.1f} s")
@@ -81,6 +84,9 @@ def procesar(meta):
         print(f"Procesar {audiencia_id}: no se pudo calcular el enfoque: {e!r}")
     calcular_ficha(audiencia_id, turnos)
     avance("ficha")
+    calcular_momentos(audiencia_id, turnos, roles)
+    avance("momentos")
+    guardar_medicion(meta, time.monotonic() - inicio)
     repositorio.cambiar_estado(meta, "lista")
     avance("lista")
 
@@ -101,13 +107,13 @@ def calcular_diferencias(audiencia_id, lista_de_hechos):
     return r
 
 
-PASOS = ("hablantes", "hechos", "indexar", "diferencias", "ficha")
+PASOS = ("hablantes", "hechos", "indexar", "diferencias", "ficha", "momentos")
 
 
 def recalcular(audiencia_id, pasos):
     """Invocación manual (local/recalcular_aws.py --lambda): rehace pasos sin transcribir.
 
-    Los pasos van en orden: hablantes -> hechos -> indexar -> diferencias -> ficha (las
+    Los pasos van en orden: hablantes -> hechos -> indexar -> diferencias -> ficha -> momentos (las
     diferencias dependen de los hechos y del índice, los hechos usan los roles de los
     hablantes, y la ficha usa los nombres).
     """
@@ -141,6 +147,10 @@ def recalcular(audiencia_id, pasos):
         )
     if "ficha" in pasos:
         informe["ficha"] = calcular_ficha(audiencia_id, turnos or almacen.leer_turnos(audiencia_id))
+    if "momentos" in pasos:
+        informe["momentos"] = calcular_momentos(
+            audiencia_id, turnos or almacen.leer_turnos(audiencia_id), roles
+        )
     return informe
 
 
@@ -185,3 +195,30 @@ def calcular_ficha(audiencia_id, turnos):
     repositorio.guardar_ficha(audiencia_id, r)
     print(f"Procesar {audiencia_id}: ficha con {len(r['citas'])} citas y {len(r['personas'])} personas")
     return r
+
+
+def calcular_momentos(audiencia_id, turnos, roles):
+    """Momentos a revisar (ruta 15). Si falla, la ruta devuelve []; no bloquea `lista`."""
+    try:
+        r = momentos.calcular(turnos, modelo.pedir_json, roles)
+    except Exception as e:
+        print(f"Procesar {audiencia_id}: no se pudieron calcular los momentos: {e!r}")
+        return None
+    repositorio.guardar_momentos(audiencia_id, r["momentos"])
+    print(f"Procesar {audiencia_id}: {len(r['momentos'])} momentos; descartados {r['descartados']}")
+    return r
+
+
+def guardar_medicion(meta, analisis_seg):
+    """Lo gastado en este procesamiento, para la ficha técnica del informe."""
+    try:
+        desde = meta.get("procesada_desde")
+        datos = {
+            **medicion.leer(),
+            "analisis_seg": round(analisis_seg),
+            "total_seg": int(time.time()) - int(desde) if desde else None,
+        }
+        repositorio.guardar_medicion(meta["audiencia_id"], datos)
+        print(f"Procesar {meta['audiencia_id']}: medición {datos}")
+    except Exception as e:
+        print(f"Procesar {meta['audiencia_id']}: no se pudo guardar la medición: {e!r}")

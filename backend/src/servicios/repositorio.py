@@ -143,6 +143,48 @@ def contar_totales(audiencia_id):
     }
 
 
+def sumar_uso(dia, tipo, tope):
+    """Suma 1 al contador del día si no ha llegado a `tope`. Devuelve si lo sumó."""
+    try:
+        tabla.update_item(
+            Key={"pk": f"USO#{dia}", "sk": tipo},
+            UpdateExpression="ADD cuenta :uno",
+            ConditionExpression="attribute_not_exists(cuenta) OR cuenta < :tope",
+            ExpressionAttributeValues={":uno": 1, ":tope": tope},
+        )
+    except tabla.meta.client.exceptions.ConditionalCheckFailedException:
+        return False
+    return True
+
+
+def crear_nota(audiencia_id, texto, inicio_seg, creada_en):
+    """El número sale de un contador en META: no se repite aunque se borren notas."""
+    numero = int(tabla.update_item(
+        Key=clave_meta(audiencia_id),
+        UpdateExpression="ADD notas_creadas :uno",
+        ConditionExpression="attribute_exists(pk)",
+        ExpressionAttributeValues={":uno": 1},
+        ReturnValues="UPDATED_NEW",
+    )["Attributes"]["notas_creadas"])
+    nota = {"nota_id": f"n_{numero:04d}", "texto": texto, "inicio_seg": inicio_seg,
+            "creada_en": creada_en}
+    tabla.put_item(Item={"pk": particion(audiencia_id), "sk": f"NOTA#{numero:08d}", **nota})
+    return nota
+
+
+def leer_notas(audiencia_id):
+    """De la más antigua a la más nueva."""
+    return consultar(particion(audiencia_id), "NOTA#")
+
+
+def borrar_nota(audiencia_id, numero):
+    """Devuelve si existía."""
+    r = tabla.delete_item(
+        Key={"pk": particion(audiencia_id), "sk": f"NOTA#{numero:08d}"}, ReturnValues="ALL_OLD"
+    )
+    return "Attributes" in r
+
+
 def guardar_hablantes(audiencia_id, hablantes, roles):
     """Solo en META. `roles` ({hablante_id: rol}) sirve para volver a extraer hechos."""
     tabla.update_item(
@@ -150,6 +192,24 @@ def guardar_hablantes(audiencia_id, hablantes, roles):
         UpdateExpression="SET #h = :h, #r = :r",  # "roles" es palabra reservada
         ExpressionAttributeNames={"#h": "hablantes", "#r": "roles"},
         ExpressionAttributeValues={":h": hablantes, ":r": roles},
+    )
+
+
+def guardar_momentos(audiencia_id, momentos):
+    """Solo en META (ruta 15). Sin el campo, es que no se calcularon."""
+    tabla.update_item(
+        Key=clave_meta(audiencia_id),
+        UpdateExpression="SET momentos = :m",
+        ExpressionAttributeValues={":m": momentos},
+    )
+
+
+def guardar_medicion(audiencia_id, medicion):
+    """Solo en META: modelo, tokens y tiempos del procesamiento inicial (informe)."""
+    tabla.update_item(
+        Key=clave_meta(audiencia_id),
+        UpdateExpression="SET medicion = :m",
+        ExpressionAttributeValues={":m": medicion},
     )
 
 

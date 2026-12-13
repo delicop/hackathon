@@ -274,3 +274,13 @@ def test_anthropic_sin_clave(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         modelo_anthropic.pedir_json("reglas", "datos", ESQUEMA, 20)
+
+
+def test_quita_los_cierres_que_el_modelo_pega_al_final(monkeypatch):
+    sucia = {"hablantes": [{"cita": "Mi nombre es Judith.}", "nombre": "Judith"}], "n": 3,
+             "b": 'prestar su testimonio."', "c": 'dijo "sigan investigando"', "d": "{a}", "e": 'fin."}'}
+    monkeypatch.setenv("MODELO_PROVEEDOR", "anthropic")
+    monkeypatch.setattr(modelo_anthropic, "pedir_json", lambda *a: sucia)
+    assert modelo.pedir_json("s", "m", {}, 10) == {
+        "hablantes": [{"cita": "Mi nombre es Judith.", "nombre": "Judith"}], "n": 3,
+        "b": "prestar su testimonio.", "c": 'dijo "sigan investigando"', "d": "{a}", "e": "fin."}

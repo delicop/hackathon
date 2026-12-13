@@ -223,6 +223,7 @@ def test_preguntar(solicitud, monkeypatch):
             {"numero": 2, "fuente": "documento", "inicio_seg": None,
              "texto": "confirma las amenazas", "documento": "sentencia.pdf", "pagina": 2},
         ],
+        "nota_agregada": None,
     })
     # El texto del PDF quedó guardado en S3 para las siguientes búsquedas.
     clave = f"indice/{audiencia_id}/sentencia.pdf.paginas.json"
@@ -230,7 +231,7 @@ def test_preguntar(solicitud, monkeypatch):
     # Nada en común con el material: ni siquiera se llama al modelo.
     monkeypatch.setattr(modelo, "pedir_json", None)
     assert llamar("POST", ruta, {"pregunta": "¿Y el helicóptero?"}) == (
-        200, {"respuesta": chat.SIN_INFORMACION, "citas": []}
+        200, {"respuesta": chat.SIN_INFORMACION, "citas": [], "nota_agregada": None}
     )
 
 
@@ -248,7 +249,7 @@ def test_preguntar_rechaza(solicitud, ruta_lista):
 def test_preguntar_sin_material(ruta_lista, monkeypatch):
     monkeypatch.setattr(modelo, "pedir_json", None)  # no debe llamarse
     assert llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Qué dijo?"}) == (
-        200, {"respuesta": chat.SIN_INFORMACION, "citas": []}
+        200, {"respuesta": chat.SIN_INFORMACION, "citas": [], "nota_agregada": None}
     )
 
 
@@ -571,10 +572,14 @@ def test_resumen_vacio_y_guardado(ruta_lista, solicitud):
 
 def test_hablar_devuelve_mp3_en_base64(monkeypatch):
     leidos = []
-    monkeypatch.setattr(voz, "hablar", lambda texto: leidos.append(texto) or b"ID3mp3")
+    monkeypatch.setattr(voz, "hablar", lambda texto, voz: leidos.append((texto, voz)) or b"ID3mp3")
     assert llamar("POST", "/voz/hablar", {"texto": "Hola [1]."}) == (
         200, {"audio_base64": base64.b64encode(b"ID3mp3").decode(), "formato": "mp3"})
-    assert leidos == ["Hola [1]."]
+    assert llamar("POST", "/voz/hablar", {"texto": "Hola", "voz": "andres"})[0] == 200
+    assert leidos == [("Hola [1].", "mia"), ("Hola", "andres")]
+    for mala in ("Mia", "pedro", 3, ["mia"]):
+        http, r = llamar("POST", "/voz/hablar", {"texto": "Hola", "voz": mala})
+        assert (http, r["error"]["codigo"]) == (400, "SOLICITUD_INVALIDA")
     assert llamar("POST", "/voz/hablar", {"texto": "x" * 1501})[0] == 400
     assert voz.limpiar_para_leer('Dice “sigan investigando” [1][2].  Fin [3]') == "Dice sigan investigando. Fin"
 

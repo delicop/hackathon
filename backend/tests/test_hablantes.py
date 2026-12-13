@@ -81,3 +81,33 @@ def test_hechos_ven_el_rol_de_cada_hablante():
     assert "spk_1 (declarante): Buenos días" in mensaje
     assert "spk_2 (representación del Estado): Buenas tardes" in mensaje
     assert "spk_1: Buenos" in hechos.armar_mensaje(TURNOS[:3])
+
+
+def test_vuelve_a_preguntar_solo_por_las_etiquetas_que_faltan():
+    llamadas = []
+    buena = {"hablante_id": "spk_1", "nombre": "Judith Carvajal", "rol": "declarante",
+             "cita": "Llamamos a declarar a la señora Judith Carvajal"}
+    resto = [{"hablante_id": f"spk_{i}", "nombre": "", "rol": "otro", "cita": "Buenos días"} for i in (2, 3)]
+    salidas = [
+        {"hablantes": [{"hablante_id": "spk_0", "nombre": "", "rol": "presidencia",
+                        "cita": "Se abre la audiencia.“}]}</br>"}]},  # cita sucia y lista cortada
+        {"hablantes": [{"hablante_id": "spk_0", "nombre": "", "rol": "presidencia",
+                        "cita": "Se abre la audiencia."}, buena, *resto]},
+    ]
+
+    def modelo(*a):
+        llamadas.append(a)
+        return salidas[len(llamadas) - 1]
+
+    r = hablantes.identificar(TURNOS, LISTA, modelo)
+    assert len(llamadas) == 2  # lo que el modelo dice no saber no se vuelve a preguntar
+    assert [h["nombre"] for h in r["hablantes"]][:3] == ["Presidencia", "Judith Carvajal (declarante)", "Hablante 3"]
+    assert set(r["descartados"]) == {"spk_2", "spk_3"}
+
+    def falla_despues(*a):
+        llamadas.append(a)
+        if len(llamadas) > 3:
+            raise TimeoutError("lento")
+        return {"hablantes": [buena]}
+
+    assert hablantes.identificar(TURNOS, LISTA, falla_despues)["roles"] == {"spk_1": "declarante"}

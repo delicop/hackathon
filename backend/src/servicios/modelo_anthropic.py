@@ -10,6 +10,8 @@ import threading
 import anthropic
 import boto3
 
+from servicios import medicion
+
 MODELO = os.environ.get("MODELO_ANTHROPIC", "claude-sonnet-5-5")
 MAXIMO_TOKENS = 8000
 
@@ -52,11 +54,14 @@ def pedir_json(sistema, mensaje, esquema, segundos):
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
         )
     except anthropic.APITimeoutError:
+        medicion.anotar_sin_medir()
         raise TimeoutError(f"La API de Anthropic no respondió en {segundos:.0f} s") from None
     except anthropic.APIStatusError as e:
         raise RuntimeError(f"La API de Anthropic respondió {e.status_code}: {e.message[:300]}") from None
     except anthropic.APIConnectionError as e:
         raise RuntimeError(f"No se pudo conectar con la API de Anthropic: {e}") from None
+    # Antes de revisar la salida: una respuesta que no sirve también se paga.
+    medicion.anotar(r.model, r.usage.input_tokens, r.usage.output_tokens)
     if r.stop_reason != "end_turn":
         raise RuntimeError(f"La API de Anthropic no entregó el JSON pedido (stop_reason {r.stop_reason})")
     return json.loads(next(b.text for b in r.content if b.type == "text"))

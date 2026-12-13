@@ -8,12 +8,12 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from logica import audio, chat, conversacion, enfoque, ficha
+from logica import audio, chat, conversacion, enfoque, ficha, notas
 from logica.validaciones import (
-    SolicitudInvalida, validar_audiencia, validar_audio, validar_historial, validar_pregunta,
-    validar_texto_voz,
+    SolicitudInvalida, validar_audiencia, validar_audio, validar_historial, validar_nota,
+    validar_pregunta, validar_preparado_por, validar_texto_voz, validar_voz,
 )
-from servicios import almacen, buscador, funciones, modelo, repositorio, voz
+from servicios import almacen, buscador, funciones, limites, modelo, repositorio, voz
 
 CHAT_SEG = 22  # el contrato promete menos de 25 en total
 ENFOQUE_SEG = 25
@@ -78,6 +78,10 @@ def datos_subida(clave, tipo):
     }
 
 
+def ahora():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def lanzar_proceso(audiencia_id):
     """Invoca la Lambda `iniciar_transcripcion` sin esperarla. En local se reemplaza."""
     funciones.invocar_en_segundo_plano(os.environ["FUNCION_INICIAR"], {"audiencia_id": audiencia_id})
@@ -97,7 +101,7 @@ def crear(evento):
             "titulo": solicitud["titulo"],
             "estado": "creada",
             "mensaje_error": None,
-            "creada_en": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "creada_en": ahora(),
             "duracion_seg": None,
             "desfase_seg": solicitud["desfase_seg"],
             "video_key": video_key,
@@ -129,8 +133,11 @@ def procesar(evento, audiencia_id):
     if estado == "creada":
         if not almacen.existe(meta["video_key"]):
             raise SolicitudInvalida("El video todavía no se ha subido")
+        limites.gastar("procesamientos")
         # `desde` evita lanzar dos veces el proceso si llegan dos llamadas.
-        if repositorio.cambiar_estado(meta, "transcribiendo", desde="creada"):
+        if repositorio.cambiar_estado(
+            meta, "transcribiendo", desde="creada", procesada_desde=int(time.time())
+        ):
             try:
                 lanzar_proceso(audiencia_id)
             except Exception:
@@ -201,7 +208,16 @@ def preguntar(evento, audiencia_id):
     meta = exigir_lista(audiencia_id)
     cuerpo = leer_cuerpo(evento)
     pregunta = validar_pregunta(cuerpo)
-    historial = conversacion.limpiar_historial(validar_historial(cuerpo))
+    historial = validar_historial(cuerpo)
+    # La orden de anotar solo vale en lo que la persona escribe ahora, nunca en el historial.
+    por_anotar = notas.separar_orden(pregunta)
+    if por_anotar is not None:
+        return anotar_desde_el_chat(audiencia_id, por_anotar)
+    limites.gastar("preguntas")
+    # Las notas no son material del caso: tampoco entran por el historial.
+    historial = conversacion.limpiar_historial(
+        [t for t in historial if notas.separar_orden(t["pregunta"]) is None]
+    )
     orientar = ficha.texto_para_orientar(meta.get("ficha"), meta.get("hablantes"))
     # Con historial, primero la pregunta se reescribe para que se entienda sola: con ella se busca.
     sola = conversacion.reescribir(pregunta, historial, orientar, modelo.pedir_json)
@@ -213,7 +229,37 @@ def preguntar(evento, audiencia_id):
         fragmentos = apoyo + [f for f in fragmentos if f not in apoyo]
     area = (meta.get("enfoque") or {}).get("area")
     contexto = conversacion.orientacion(orientar, historial, pregunta, sola)
-    return responder(200, chat.responder(sola, fragmentos, modelo.pedir_json, vence, area, contexto))
+    respuesta = chat.responder(sola, fragmentos, modelo.pedir_json, vence, area, contexto)
+    return responder(200, {**respuesta, "nota_agregada": None})
+
+
+def anotar_desde_el_chat(audiencia_id, texto):
+    """No llama al modelo: la nota queda con las palabras de la persona."""
+    if not texto:
+        return responder(200, {"respuesta": notas.PIDE_TEXTO, "citas": [], "nota_agregada": None})
+    nota = repositorio.crear_nota(audiencia_id, texto, None, ahora())
+    return responder(
+        200, {"respuesta": notas.confirmacion(texto), "citas": [], "nota_agregada": nota}
+    )
+
+
+def ver_notas(evento, audiencia_id):
+    buscar(audiencia_id)
+    campos = ("nota_id", "texto", "inicio_seg", "creada_en")
+    filas = repositorio.leer_notas(audiencia_id)
+    return responder(200, {"notas": [{c: f[c] for c in campos} for f in filas]})
+
+
+def agregar_nota(evento, audiencia_id):
+    buscar(audiencia_id)
+    texto, inicio_seg = validar_nota(leer_cuerpo(evento))
+    return responder(201, repositorio.crear_nota(audiencia_id, texto, inicio_seg, ahora()))
+
+
+def borrar_nota(evento, audiencia_id, numero):
+    if not repositorio.borrar_nota(audiencia_id, int(numero)):
+        raise ErrorApi(404, "NO_ENCONTRADA", "La nota no existe")
+    return responder(200, {"nota_id": f"n_{int(numero):04d}"})
 
 
 def ver_resumen(evento, audiencia_id):
@@ -222,9 +268,35 @@ def ver_resumen(evento, audiencia_id):
     return responder(200, {c: guardada[c] for c in ("resumen", "personas", "citas")})
 
 
+def ver_momentos(evento, audiencia_id):
+    meta = exigir_lista(audiencia_id)
+    campos = ("momento_id", "tipo", "inicio_seg", "hablante_id", "pregunta", "respuesta",
+              "descripcion")
+    filas = meta.get("momentos") or []
+    return responder(200, {"momentos": [{c: f[c] for c in campos} for f in filas]})
+
+
+def crear_informe(evento, audiencia_id):
+    from logica import informe  # solo esta ruta carga python-docx
+
+    meta = exigir_lista(audiencia_id)
+    preparado_por = validar_preparado_por(leer_cuerpo(evento) if evento.get("body") else {})
+    contenido = informe.armar(
+        meta, repositorio.leer_hechos(audiencia_id), repositorio.leer_diferencias(audiencia_id),
+        repositorio.leer_notas(audiencia_id), preparado_por,
+        datetime.now(limites.COLOMBIA).strftime("%d/%m/%Y, %H:%M (hora de Colombia)"),
+    )
+    clave = almacen.guardar_informe(audiencia_id, contenido)
+    return responder(
+        200, {"url": almacen.enlace_descarga(clave, "informe.docx"), "nombre": "informe.docx"}
+    )
+
+
 def hablar(evento):
-    texto = validar_texto_voz(leer_cuerpo(evento))
-    mp3 = voz.hablar(texto)
+    cuerpo = leer_cuerpo(evento)
+    texto, elegida = validar_texto_voz(cuerpo), validar_voz(cuerpo)
+    limites.gastar("voz")
+    mp3 = voz.hablar(texto, elegida)
     return responder(200, {"audio_base64": base64.b64encode(mp3).decode("ascii"), "formato": "mp3"})
 
 
@@ -234,6 +306,7 @@ def escuchar(evento):
         codificacion, hz, preparado = audio.preparar(contenido, formato)
     except audio.AudioInvalido as e:
         raise SolicitudInvalida(str(e))
+    limites.gastar("voz")
     return responder(200, {"texto": voz.escuchar(codificacion, hz, preparado)})
 
 
@@ -270,6 +343,11 @@ RUTAS = [
     ("POST", r"/audiencias/([^/]+)/preguntas", preguntar),
     ("GET", r"/audiencias/([^/]+)/enfoque", ver_enfoque),
     ("GET", r"/audiencias/([^/]+)/resumen", ver_resumen),
+    ("GET", r"/audiencias/([^/]+)/momentos", ver_momentos),
+    ("POST", r"/audiencias/([^/]+)/informe", crear_informe),
+    ("GET", r"/audiencias/([^/]+)/notas", ver_notas),
+    ("POST", r"/audiencias/([^/]+)/notas", agregar_nota),
+    ("POST", r"/audiencias/([^/]+)/notas/n_(\d{1,8})/borrar", borrar_nota),
     ("POST", r"/voz/hablar", hablar),
     ("POST", r"/voz/escuchar", escuchar),
 ]
@@ -286,6 +364,9 @@ def handler(evento, contexto=None):
         raise ErrorApi(404, "NO_ENCONTRADA", "La ruta no existe")
     except SolicitudInvalida as e:
         return responder_error(400, "SOLICITUD_INVALIDA", str(e))
+    except limites.LimiteDeUso as e:
+        print(f"LIMITE {metodo} {ruta}: {e}")
+        return responder_error(429, "LIMITE_DE_USO", str(e))
     except ErrorApi as e:
         return responder_error(e.http, e.codigo, e.mensaje)
     except Exception as e:

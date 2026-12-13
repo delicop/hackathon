@@ -4,6 +4,7 @@ Para correr en local basta con definir AWS_ENDPOINT_URL: boto3 la lee solo.
 """
 import json
 import os
+import secrets
 
 import boto3
 from botocore.config import Config
@@ -29,6 +30,12 @@ def enlace_subida(clave, tipo):
 
 def enlace_lectura(clave):
     return _firmar("get_object", Key=clave)
+
+
+def enlace_descarga(clave, nombre):
+    """Como enlace_lectura, pero el navegador lo guarda con ese nombre."""
+    return _firmar("get_object", Key=clave,
+                   ResponseContentDisposition=f'attachment; filename="{nombre}"')
 
 
 def _firmar(operacion, **parametros):
@@ -73,6 +80,16 @@ def guardar_turnos(audiencia_id, turnos):
 def leer_turnos(audiencia_id):
     """Lista vacía si la audiencia no tiene transcripción guardada."""
     return leer_json(clave_turnos(audiencia_id)) or []
+
+
+def guardar_informe(audiencia_id, contenido):
+    """Cada informe en su propia clave: dos personas a la vez no se pisan. Devuelve la clave."""
+    clave = f"informes/{audiencia_id}/{secrets.token_hex(8)}.docx"
+    s3.put_object(
+        Bucket=BUCKET, Key=clave, Body=contenido,
+        ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    return clave
 
 
 def guardar_json(clave, datos):

@@ -5,7 +5,7 @@ import re
 
 import boto3
 
-VOZ = os.environ.get("VOZ_POLLY", "Mia")  # es-MX, la más natural de las latinoamericanas
+VOCES = {"mia": "Mia", "lupe": "Lupe", "andres": "Andres"}  # es-MX, es-US y es-MX
 MOTOR = os.environ.get("MOTOR_POLLY", "neural")  # generative suena mejor pero tarda 8-17 s
 IDIOMA_ESCUCHA = os.environ.get("IDIOMA_ESCUCHA", "es-US")
 MAXIMO_TEXTO = 1500
@@ -22,13 +22,13 @@ def limpiar_para_leer(texto):
     return " ".join(texto.split())
 
 
-def hablar(texto):
-    """MP3 con el texto leído. `texto` ya validado (máximo 1500 caracteres)."""
+def hablar(texto, voz="mia"):
+    """MP3 con el texto leído. `texto` y `voz` ya validados."""
     global _polly
     if _polly is None:
         _polly = boto3.client("polly", region_name=_region)
     r = _polly.synthesize_speech(
-        Text=limpiar_para_leer(texto), VoiceId=VOZ, Engine=MOTOR, OutputFormat="mp3",
+        Text=limpiar_para_leer(texto), VoiceId=VOCES[voz], Engine=MOTOR, OutputFormat="mp3",
     )
     return r["AudioStream"].read()
 
