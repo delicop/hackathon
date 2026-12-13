@@ -142,7 +142,7 @@ def test_sin_claude_instalado(tmp_path, monkeypatch):
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import modelo_anthropic
+from servicios import modelo_anthropic
 import modelo_bedrock
 import servidor
 

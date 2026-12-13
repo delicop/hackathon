@@ -1,0 +1,213 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Backend de audiencias (hackathon). HTTP API + 3 Lambdas + Transcribe por EventBridge.
+  El bucket y la tabla ya existen y se pasan por nombre. Sin VPC ni nada con costo fijo.
+
+Parameters:
+  Bucket:
+    Type: String
+    Default: audiencias-datos-172155959111
+  Tabla:
+    Type: String
+    Default: audiencias
+  ModeloProveedor:
+    Type: String
+    Default: anthropic
+    AllowedValues: [anthropic, bedrock]
+    Description: Cambiar a bedrock es solo volver a desplegar con este parámetro.
+  ModeloTexto:
+    Type: String
+    Default: us.amazon.nova-pro-v1:0
+    Description: Identificador del modelo en Bedrock (solo con ModeloProveedor=bedrock).
+  ModeloAnthropic:
+    Type: String
+    Default: claude-sonnet-5-5
+  SecretoAnthropic:
+    Type: String
+    Default: hackathon/anthropic-api-key
+    Description: Nombre del secreto con la clave. La clave nunca va en el template.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    CodeUri: src/
+    MemorySize: 1024
+    Tags:
+      proyecto: hackathon-zuma
+    Environment:
+      Variables:
+        BUCKET: !Ref Bucket
+        TABLA: !Ref Tabla
+        MODELO_PROVEEDOR: !Ref ModeloProveedor
+        MODELO_TEXTO: !Ref ModeloTexto
+        MODELO_ANTHROPIC: !Ref ModeloAnthropic
+        SECRETO_ANTHROPIC: !Ref SecretoAnthropic
+
+Resources:
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: audiencias-api
+      Tags:
+        proyecto: hackathon-zuma
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
+        MaxAge: 3600
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: audiencias-api
+      Handler: entradas.api.handler
+      # La puerta corta a los 30 s; el chat se limita a 22 s y el enfoque a 25 s.
+      Timeout: 29
+      Environment:
+        Variables:
+          FUNCION_INICIAR: !Ref IniciarFunction
+      Events:
+        # Sin ruta OPTIONS: así la propia puerta responde el preflight de CORS.
+        Leer:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: GET
+        Escribir:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /{proxy+}
+            Method: POST
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Tabla
+        - LambdaInvokePolicy:
+            FunctionName: !Ref IniciarFunction
+        - Statement:
+            - Effect: Allow
+              Action: s3:ListBucket  # sin esto S3 responde 403 en vez de 404
+              Resource: !Sub arn:aws:s3:::${Bucket}
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource:
+                - !Sub arn:aws:s3:::${Bucket}/videos/*
+                - !Sub arn:aws:s3:::${Bucket}/documentos/*
+                - !Sub arn:aws:s3:::${Bucket}/indice/*
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub arn:aws:s3:::${Bucket}/transcripciones/*
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${SecretoAnthropic}-??????
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]  # Converse usa este permiso
+              Resource:
+                - arn:aws:bedrock:*::foundation-model/*
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+
+  IniciarFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: audiencias-iniciar-transcripcion
+      Handler: entradas.iniciar.handler
+      MemorySize: 256
+      Timeout: 30
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Tabla
+        - Statement:
+            - Effect: Allow
+              Action: transcribe:StartTranscriptionJob
+              Resource: "*"
+            # Transcribe lee el video y escribe su salida con los permisos de quien lo llama.
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub arn:aws:s3:::${Bucket}
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub arn:aws:s3:::${Bucket}/videos/*
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub arn:aws:s3:::${Bucket}/transcripciones/*
+
+  ProcesarFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: audiencias-procesar-transcripcion
+      Handler: entradas.procesar.handler
+      Timeout: 900
+      Events:
+        TranscribeTermino:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.transcribe]
+              detail-type: [Transcribe Job State Change]
+              detail:
+                TranscriptionJobStatus: [COMPLETED, FAILED]
+                TranscriptionJobName: [{prefix: aud_}]
+            RetryPolicy:
+              MaximumRetryAttempts: 0
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Tabla
+        - Statement:
+            - Effect: Allow
+              Action: transcribe:GetTranscriptionJob
+              Resource: "*"
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub arn:aws:s3:::${Bucket}
+            - Effect: Allow
+              Action: s3:GetObject
+              Resource:
+                - !Sub arn:aws:s3:::${Bucket}/transcripciones/*
+                - !Sub arn:aws:s3:::${Bucket}/documentos/*
+                - !Sub arn:aws:s3:::${Bucket}/indice/*
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource:
+                - !Sub arn:aws:s3:::${Bucket}/transcripciones/*
+                - !Sub arn:aws:s3:::${Bucket}/indice/*
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${SecretoAnthropic}-??????
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]  # Converse usa este permiso
+              Resource:
+                - arn:aws:bedrock:*::foundation-model/*
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+
+  # Lambda reintenta 2 veces las invocaciones asíncronas; procesar ya ignora avisos repetidos,
+  # pero un reintento tras una falla a medias repetiría llamadas al modelo.
+  ProcesarSinReintentos:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref ProcesarFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/audiencias-api
+      RetentionInDays: 7
+  IniciarLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/audiencias-iniciar-transcripcion
+      RetentionInDays: 7
+  ProcesarLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/audiencias-procesar-transcripcion
+      RetentionInDays: 7
+
+Outputs:
+  UrlApi:
+    Description: URL pública de la API
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com

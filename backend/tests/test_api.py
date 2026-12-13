@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "local"))
 import entorno
 
 entorno.iniciar(puerto_s3=0)
-import buscador_local
 import simulador
 from entradas import api
 from logica import chat
@@ -214,7 +213,6 @@ def test_preguntar(solicitud, monkeypatch):
             ],
         }
 
-    monkeypatch.setattr(buscador, "buscar", buscador_local.buscar)
     monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
     ruta = f"/audiencias/{audiencia_id}/preguntas"
     assert llamar("POST", ruta, {"pregunta": "¿Hubo amenazas?"}) == (200, {
@@ -226,6 +224,9 @@ def test_preguntar(solicitud, monkeypatch):
              "texto": "confirma las amenazas", "documento": "sentencia.pdf", "pagina": 2},
         ],
     })
+    # El texto del PDF quedó guardado en S3 para las siguientes búsquedas.
+    clave = f"indice/{audiencia_id}/sentencia.pdf.paginas.json"
+    assert almacen.leer_json(clave) == ["Antecedentes del caso", "El informe confirma las amenazas"]
     # Nada en común con el material: ni siquiera se llama al modelo.
     monkeypatch.setattr(modelo, "pedir_json", None)
     assert llamar("POST", ruta, {"pregunta": "¿Y el helicóptero?"}) == (
@@ -244,10 +245,11 @@ def test_preguntar_rechaza(solicitud, ruta_lista):
     assert (http, r["error"]["codigo"]) == (400, "SOLICITUD_INVALIDA")
 
 
-def test_preguntar_sin_knowledge_base(ruta_lista, capsys):
-    http, r = llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Qué dijo?"})
-    assert (http, r["error"]["codigo"]) == (500, "ERROR_INTERNO")
-    assert "Falta configurar la Knowledge Base" in capsys.readouterr().out
+def test_preguntar_sin_material(ruta_lista, monkeypatch):
+    monkeypatch.setattr(modelo, "pedir_json", None)  # no debe llamarse
+    assert llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Qué dijo?"}) == (
+        200, {"respuesta": chat.SIN_INFORMACION, "citas": []}
+    )
 
 
 # --- Enfoque (ruta 10) --------------------------------------------------------
@@ -278,3 +280,135 @@ def test_enfoque_rechaza(solicitud):
     sin_procesar = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
     http, r = llamar("GET", f"/audiencias/{sin_procesar}/enfoque")
     assert (http, r["error"]["codigo"]) == (409, "NO_LISTA")
+
+
+
+# --- Flujo en AWS: iniciar y procesar (Transcribe y el modelo, falsos) --------------
+
+import entradas.iniciar
+import entradas.procesar
+from servicios import modelo_anthropic, transcriptor
+
+
+def crudo_de_transcribe(*frases):
+    """Forma real de Transcribe: una palabra por segundo, cada frase de un hablante."""
+    items, t = [], 0.0
+    for hablante, frase in frases:
+        for palabra in frase.split():
+            items.append({"type": "pronunciation", "start_time": f"{t:.2f}",
+                          "end_time": f"{t + 0.8:.2f}", "speaker_label": hablante,
+                          "alternatives": [{"confidence": "0.99", "content": palabra}]})
+            t += 1
+        items.append({"type": "punctuation", "alternatives": [{"confidence": "0.0", "content": "."}]})
+        t += 2
+    return {"jobName": "x", "status": "COMPLETED", "results": {"items": items}}
+
+
+def aviso(audiencia_id, estado="COMPLETED"):
+    return {"source": "aws.transcribe", "detail-type": "Transcribe Job State Change",
+            "detail": {"TranscriptionJobName": audiencia_id, "TranscriptionJobStatus": estado}}
+
+
+@pytest.fixture
+def transcribiendo(solicitud, lanzados):
+    creada = llamar("POST", "/audiencias", solicitud)[1]
+    subir(creada["subida_video"], b"video")
+    subir(creada["subida_documentos"][0], pdf_de_prueba("Sentencia sobre amenazas"))
+    audiencia_id = creada["audiencia_id"]
+    assert llamar("POST", f"/audiencias/{audiencia_id}/procesar")[0] == 202
+    return audiencia_id
+
+
+def test_iniciar_lanza_transcribe_y_si_falla_queda_en_error(transcribiendo, monkeypatch):
+    pedidos = []
+    monkeypatch.setattr(transcriptor, "iniciar", lambda *a: pedidos.append(a))
+    entradas.iniciar.handler({"audiencia_id": transcribiendo})
+    meta = repositorio.leer_meta(transcribiendo)
+    assert pedidos == [(transcribiendo, meta["video_key"])]
+
+    def falla(*a):
+        raise RuntimeError("sin permiso")
+
+    monkeypatch.setattr(transcriptor, "iniciar", falla)
+    entradas.iniciar.handler({"audiencia_id": transcribiendo})
+    meta = repositorio.leer_meta(transcribiendo)
+    assert (meta["estado"], meta["mensaje_error"]) == ("error", "No se pudo iniciar la transcripción del video")
+
+
+def test_si_no_se_puede_lanzar_el_proceso_queda_en_error(solicitud, monkeypatch):
+    creada = llamar("POST", "/audiencias", solicitud)[1]
+    subir(creada["subida_video"], b"video")
+
+    def falla(audiencia_id):
+        raise RuntimeError("lambda caída")
+
+    monkeypatch.setattr(api, "lanzar_proceso", falla)
+    ruta = f"/audiencias/{creada['audiencia_id']}"
+    assert llamar("POST", ruta + "/procesar")[1]["error"]["codigo"] == "ERROR_INTERNO"
+    detalle = llamar("GET", ruta)[1]
+    assert (detalle["estado"], detalle["mensaje_error"]) == ("error", "No se pudo iniciar el procesamiento")
+
+
+def test_procesar_deja_la_audiencia_lista(transcribiendo, monkeypatch):
+    almacen.guardar_json(almacen.clave_crudo(transcribiendo), crudo_de_transcribe(
+        ("spk_0", "¿Recibió usted amenazas?"),
+        ("spk_1", "Sí recibí llamadas después del entierro"),
+    ))
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        if "hechos" in esquema["properties"]:
+            return {"hechos": [{"tipo": "hecho", "texto": "La declarante dice que recibió llamadas.",
+                                "cita": "recibí llamadas después del entierro"}]}
+        return {"area": "penal", "area_nombre": "Penal", "preguntas": ["¿Qué amenazas hubo?"]}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    entradas.procesar.handler(aviso(transcribiendo))
+    entradas.procesar.handler(aviso(transcribiendo))  # el aviso repetido no hace nada
+
+    ruta = f"/audiencias/{transcribiendo}"
+    detalle = llamar("GET", ruta)[1]
+    assert (detalle["estado"], detalle["duracion_seg"]) == ("lista", 10)
+    assert [h["hablante_id"] for h in detalle["hablantes"]] == ["spk_0", "spk_1"]
+    assert detalle["totales"] == {"hechos": 1, "diferencias": 0}
+    (hecho,) = llamar("GET", ruta + "/hechos")[1]["hechos"]
+    assert (hecho["inicio_seg"], hecho["hablante_id"]) == (5, "spk_1")
+    assert [t["hablante_id"] for t in llamar("GET", ruta + "/turnos")[1]["turnos"]] == ["spk_0", "spk_1"]
+    assert llamar("GET", ruta + "/enfoque")[1]["area"] == "penal"
+    clave = f"indice/{transcribiendo}/sentencia.pdf.paginas.json"
+    assert almacen.leer_json(clave) == ["Sentencia sobre amenazas"]
+
+
+def test_procesar_con_transcribe_fallido_o_falla_interna(transcribiendo, monkeypatch, solicitud, lanzados):
+    monkeypatch.setattr(transcriptor, "motivo_de_falla", lambda a: "formato no soportado")
+    entradas.procesar.handler(aviso(transcribiendo, "FAILED"))
+    meta = repositorio.leer_meta(transcribiendo)
+    assert meta["estado"] == "error" and "video con audio" in meta["mensaje_error"]
+
+    otra = llamar("POST", "/audiencias", solicitud)[1]["audiencia_id"]
+    repositorio.cambiar_estado(repositorio.leer_meta(otra), "transcribiendo")
+    entradas.procesar.handler(aviso(otra))  # no hay crudo.json
+    assert repositorio.leer_meta(otra)["mensaje_error"] == "Falló el procesamiento de la audiencia"
+
+    entradas.procesar.handler(aviso("carvajal-tramo-1"))  # trabajos ajenos se ignoran
+
+
+def test_modelo_elige_proveedor_y_lee_la_clave_del_secreto(monkeypatch):
+    import boto3
+
+    boto3.client("secretsmanager", region_name="us-east-1").create_secret(
+        Name="prueba/clave", SecretString="sk-del-secreto\n"
+    )
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("SECRETO_ANTHROPIC", "prueba/clave")
+    assert modelo_anthropic.leer_clave() == "sk-del-secreto"
+
+    usados = []
+    monkeypatch.setattr(modelo_anthropic, "pedir_json", lambda *a: usados.append("anthropic"))
+    monkeypatch.setattr(modelo, "_pedir_bedrock", lambda *a: usados.append("bedrock"))
+    for proveedor in ("anthropic", "bedrock"):
+        monkeypatch.setenv("MODELO_PROVEEDOR", proveedor)
+        modelo.pedir_json("s", "m", {}, 10)
+    assert usados == ["anthropic", "bedrock"]
+    monkeypatch.setenv("MODELO_PROVEEDOR", "otro")
+    with pytest.raises(RuntimeError, match="bedrock o anthropic"):
+        modelo.pedir_json("s", "m", {}, 10)

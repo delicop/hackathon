@@ -60,21 +60,34 @@ def clave_turnos(audiencia_id):
     return f"transcripciones/{audiencia_id}/turnos.json"
 
 
+def clave_crudo(audiencia_id):
+    """Donde Transcribe deja su salida."""
+    return f"transcripciones/{audiencia_id}/crudo.json"
+
+
 def guardar_turnos(audiencia_id, turnos):
     """Guarda la transcripción completa, ordenada por tiempo."""
-    ordenados = sorted(turnos, key=lambda t: t["inicio_seg"])
-    s3.put_object(
-        Bucket=BUCKET,
-        Key=clave_turnos(audiencia_id),
-        Body=json.dumps(ordenados, ensure_ascii=False).encode("utf-8"),
-        ContentType="application/json",
-    )
+    guardar_json(clave_turnos(audiencia_id), sorted(turnos, key=lambda t: t["inicio_seg"]))
 
 
 def leer_turnos(audiencia_id):
     """Lista vacía si la audiencia no tiene transcripción guardada."""
+    return leer_json(clave_turnos(audiencia_id)) or []
+
+
+def guardar_json(clave, datos):
+    s3.put_object(
+        Bucket=BUCKET,
+        Key=clave,
+        Body=json.dumps(datos, ensure_ascii=False).encode("utf-8"),
+        ContentType="application/json",
+    )
+
+
+def leer_json(clave):
+    """None si el objeto no existe; otros errores de S3 se propagan."""
     try:
-        objeto = s3.get_object(Bucket=BUCKET, Key=clave_turnos(audiencia_id))
+        objeto = s3.get_object(Bucket=BUCKET, Key=clave)
     except s3.exceptions.NoSuchKey:
-        return []
+        return None
     return json.loads(objeto["Body"].read())

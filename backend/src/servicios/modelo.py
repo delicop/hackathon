@@ -1,4 +1,8 @@
-"""Acceso al modelo de texto en Bedrock. Su identificador va en MODELO_TEXTO."""
+"""Acceso al modelo de texto.
+
+MODELO_PROVEEDOR elige: "bedrock" (por defecto; el modelo va en MODELO_TEXTO) o "anthropic"
+(API directa, servicios/modelo_anthropic.py). Quien llama no sabe cuál es.
+"""
 import os
 
 import boto3
@@ -18,6 +22,17 @@ def pedir_json(sistema, mensaje, esquema, segundos):
 
     No reintenta. Lanza TimeoutError si no alcanza a responder en `segundos`.
     """
+    proveedor = os.environ.get("MODELO_PROVEEDOR", "bedrock")
+    if proveedor == "anthropic":
+        from servicios import modelo_anthropic
+
+        return modelo_anthropic.pedir_json(sistema, mensaje, esquema, segundos)
+    if proveedor != "bedrock":
+        raise RuntimeError(f"MODELO_PROVEEDOR={proveedor!r} no existe: usa bedrock o anthropic")
+    return _pedir_bedrock(sistema, mensaje, esquema, segundos)
+
+
+def _pedir_bedrock(sistema, mensaje, esquema, segundos):
     modelo = os.environ.get("MODELO_TEXTO")
     if not modelo:
         raise RuntimeError("Falta la variable MODELO_TEXTO")

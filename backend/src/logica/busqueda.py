@@ -1,15 +1,13 @@
-"""Reemplaza la Knowledge Base: búsqueda por palabras (BM25) en los turnos y los PDF."""
-import io
+"""Búsqueda por palabras (BM25) en la transcripción y los documentos de una audiencia.
+
+Mientras no exista la Knowledge Base (paso B6), es la búsqueda del chat en AWS y en local.
+"""
 import math
 import re
-import threading
 from collections import Counter
-
-import pypdfium2
 
 from logica.chat import linea_de_turno
 from logica.textos import simplificar
-from servicios import almacen, repositorio
 
 BLOQUE_SEG = 90
 MAXIMO_POR_FUENTE = 6  # aparte para video y documentos: los PDF tienen mucho más texto
@@ -24,27 +22,18 @@ COMUNES = set(
 PIDE_DECISION = {"decid", "decis", "resol", "fallo"}
 PALABRAS_DE_DECISION = {"resol", "decla", "dispo", "unani"}
 
-_paginas = {}  # (audiencia_id, documento) -> textos de sus páginas
-_candado = threading.Lock()  # pdfium no admite varios hilos a la vez
 
+def elegir(pregunta, turnos, paginas):
+    """Los fragmentos más cercanos a la pregunta: primero del video, luego de los documentos.
 
-def buscar(audiencia_id, pregunta):
-    video = fragmentos_de_turnos(almacen.leer_turnos(audiencia_id))
+    `paginas`: [{documento, pagina, texto}].
+    """
     documentos = [
-        {"fuente": "documento", "inicio_seg": None, "texto": texto,
-         "documento": d["nombre"], "pagina": n}
-        for d in repositorio.leer_meta(audiencia_id)["documentos"]
-        for n, texto in enumerate(leer_pdf(audiencia_id, d["nombre"]), 1)
+        {"fuente": "documento", "inicio_seg": None, "texto": p["texto"],
+         "documento": p["documento"], "pagina": p["pagina"]}
+        for p in paginas
     ]
-    return mejores(video, pregunta) + mejores(documentos, pregunta)
-
-
-def primeras_paginas(audiencia_id, cuantas=2):
-    return [
-        {"documento": d["nombre"], "pagina": n, "texto": texto}
-        for d in repositorio.leer_meta(audiencia_id)["documentos"]
-        for n, texto in enumerate(leer_pdf(audiencia_id, d["nombre"])[:cuantas], 1)
-    ]
+    return mejores(fragmentos_de_turnos(turnos), pregunta) + mejores(documentos, pregunta)
 
 
 def fragmentos_de_turnos(turnos):
@@ -56,29 +45,6 @@ def fragmentos_de_turnos(turnos):
          "texto": "\n".join(linea_de_turno(t) for t in b), "documento": None, "pagina": None}
         for b in bloques.values()
     ]
-
-
-def leer_pdf(audiencia_id, nombre):
-    with _candado:
-        if (audiencia_id, nombre) not in _paginas:
-            clave = almacen.clave_documento(audiencia_id, nombre)
-            if not almacen.existe(clave):
-                return []
-            _paginas[audiencia_id, nombre] = extraer_paginas(clave)
-        return _paginas[audiencia_id, nombre]
-
-
-def extraer_paginas(clave):
-    archivo = io.BytesIO()
-    almacen.descargar(clave, archivo)
-    try:
-        pdf = pypdfium2.PdfDocument(archivo.getvalue())
-    except pypdfium2.PdfiumError as e:
-        print(f"No se pudo leer {clave}: {e}")
-        return []
-    textos = [pagina.get_textpage().get_text_bounded() for pagina in pdf]
-    # pdfium marca con \x02 el guion que parte una palabra al final de la línea.
-    return [re.sub(r"[\x00-\x09\x0b-\x1f]", "", re.sub(r"\x02\s*", "", t)) for t in textos]
 
 
 def palabras(texto):

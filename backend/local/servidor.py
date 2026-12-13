@@ -68,7 +68,7 @@ def conectar_modelo(nombre):
         identificador = modelo_bedrock.conectar()
         return f"Bedrock real: {identificador}, perfil {modelo_bedrock.PERFIL} (gasta créditos)"
     if nombre == "anthropic":
-        import modelo_anthropic
+        from servicios import modelo_anthropic
 
         if not os.environ.get("ANTHROPIC_API_KEY"):
             raise SystemExit("MODELO_LOCAL=anthropic necesita la variable ANTHROPIC_API_KEY")
@@ -121,14 +121,11 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(line_buffering=True)
     entorno.iniciar(PUERTO_S3, HOST, DIRECCION)
     descripcion = conectar_modelo(MODELO_LOCAL)
-    import buscador_local
     import simulador
     from entradas import api
-    from servicios import almacen, buscador, repositorio
+    from servicios import almacen, repositorio
 
     api.lanzar_proceso = simulador.lanzar
-    buscador.buscar = buscador_local.buscar
-    buscador.primeras_paginas = buscador_local.primeras_paginas
     audiencia = sembrar()
     print(f"API local:          http://{DIRECCION}:{PUERTO}")
     print(f"Audiencia de prueba: {audiencia}")

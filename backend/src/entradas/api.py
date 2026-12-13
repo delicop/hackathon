@@ -1,6 +1,7 @@
 """Lambda `api`: rutas 1 a 5, 7, 9 y 10 de CONTRATO_API.md."""
 import base64
 import json
+import os
 import re
 import secrets
 import time
@@ -9,7 +10,7 @@ from decimal import Decimal
 
 from logica import chat, enfoque
 from logica.validaciones import SolicitudInvalida, validar_audiencia, validar_pregunta
-from servicios import almacen, buscador, modelo, repositorio
+from servicios import almacen, buscador, funciones, modelo, repositorio
 
 CHAT_SEG = 22  # el contrato promete menos de 25 en total
 ENFOQUE_SEG = 25
@@ -75,7 +76,8 @@ def datos_subida(clave, tipo):
 
 
 def lanzar_proceso(audiencia_id):
-    """Paso B5: aquí se invocará `iniciar_transcripcion`. En local se reemplaza."""
+    """Invoca la Lambda `iniciar_transcripcion` sin esperarla. En local se reemplaza."""
+    funciones.invocar_en_segundo_plano(os.environ["FUNCION_INICIAR"], {"audiencia_id": audiencia_id})
 
 
 # --- Rutas ----------------------------------------------------------------
@@ -126,7 +128,14 @@ def procesar(evento, audiencia_id):
             raise SolicitudInvalida("El video todavía no se ha subido")
         # `desde` evita lanzar dos veces el proceso si llegan dos llamadas.
         if repositorio.cambiar_estado(meta, "transcribiendo", desde="creada"):
-            lanzar_proceso(audiencia_id)
+            try:
+                lanzar_proceso(audiencia_id)
+            except Exception:
+                # Sin esto quedaría en `transcribiendo` para siempre: procesar no relanza.
+                repositorio.cambiar_estado(
+                    meta, "error", mensaje_error="No se pudo iniciar el procesamiento"
+                )
+                raise
             estado = "transcribiendo"
         else:
             estado = buscar(audiencia_id)["estado"]
