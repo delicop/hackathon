@@ -176,7 +176,7 @@ def test_mismo_fallas_y_repetidas():
 
 
 def test_nombres_comparados_por_como_suenan():
-    claves = diferencias._claves_de_pagina("hermanas: Judith, Ruth Dary, Luz Eny y Miriam")
+    claves = diferencias.claves_de_sonido("hermanas: Judith, Ruth Dary, Luz Eny y Miriam")
     for nombre in ("Luceni", "Ruth Dari", "Miryam", "Judit"):
         assert diferencias._aparece_en_documentos(nombre, [], [claves]), nombre
     assert not diferencias._aparece_en_documentos("Gloria Mercedes", [], [claves])

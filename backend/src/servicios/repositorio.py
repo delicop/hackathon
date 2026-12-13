@@ -101,15 +101,22 @@ def cambiar_estado(meta, nuevo, desde=None, **campos):
 
 
 def guardar_hechos(audiencia_id, hechos):
+    """Reemplaza los anteriores, como guardar_diferencias."""
+    _reemplazar(audiencia_id, "HECHO#", {
+        f"HECHO#{h['inicio_seg']:06d}#{h['hecho_id']}": h for h in hechos
+    })
+
+
+def _reemplazar(audiencia_id, prefijo, nuevas):
+    """Deja bajo `prefijo` exactamente los elementos de `nuevas` ({sk: campos})."""
+    pk = particion(audiencia_id)
     with tabla.batch_writer() as lote:
-        for h in hechos:
-            lote.put_item(
-                Item={
-                    "pk": particion(audiencia_id),
-                    "sk": f"HECHO#{h['inicio_seg']:06d}#{h['hecho_id']}",
-                    **h,
-                }
-            )
+        # Un mismo lote no admite borrar y escribir la misma clave.
+        for vieja in consultar(pk, prefijo):
+            if vieja["sk"] not in nuevas:
+                lote.delete_item(Key={"pk": pk, "sk": vieja["sk"]})
+        for sk, campos in nuevas.items():
+            lote.put_item(Item={"pk": pk, "sk": sk, **campos})
 
 
 def leer_hechos(audiencia_id):
@@ -119,15 +126,9 @@ def leer_hechos(audiencia_id):
 
 def guardar_diferencias(audiencia_id, diferencias):
     """Reemplaza las anteriores: calcular de nuevo no debe dejar diferencias viejas."""
-    pk = particion(audiencia_id)
-    nuevas = {f"DIF#{d['inicio_seg']:06d}#{d['diferencia_id']}": d for d in diferencias}
-    with tabla.batch_writer() as lote:
-        # Un mismo lote no admite borrar y escribir la misma clave.
-        for vieja in consultar(pk, "DIF#"):
-            if vieja["sk"] not in nuevas:
-                lote.delete_item(Key={"pk": pk, "sk": vieja["sk"]})
-        for sk, d in nuevas.items():
-            lote.put_item(Item={"pk": pk, "sk": sk, **d})
+    _reemplazar(audiencia_id, "DIF#", {
+        f"DIF#{d['inicio_seg']:06d}#{d['diferencia_id']}": d for d in diferencias
+    })
 
 
 def leer_diferencias(audiencia_id):
@@ -140,6 +141,16 @@ def contar_totales(audiencia_id):
         "hechos": len(leer_hechos(audiencia_id)),
         "diferencias": len(consultar(particion(audiencia_id), "DIF#")),
     }
+
+
+def guardar_hablantes(audiencia_id, hablantes, roles):
+    """Solo en META. `roles` ({hablante_id: rol}) sirve para volver a extraer hechos."""
+    tabla.update_item(
+        Key=clave_meta(audiencia_id),
+        UpdateExpression="SET #h = :h, #r = :r",  # "roles" es palabra reservada
+        ExpressionAttributeNames={"#h": "hablantes", "#r": "roles"},
+        ExpressionAttributeValues={":h": hablantes, ":r": roles},
+    )
 
 
 def guardar_enfoque(audiencia_id, enfoque):

@@ -15,7 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from logica import busqueda
-from logica.textos import buscar_literal, simplificar, usa_valoracion
+from logica.textos import buscar_literal, claves_de_sonido, simplificar, suena_en, usa_valoracion
 
 TIPOS = ("afirmacion", "admision")
 FRAGMENTOS = 3
@@ -106,16 +106,18 @@ ESQUEMA = {
 
 
 def calcular(hechos, paginas, pedir_json, hilos=HILOS, segundos=SEGUNDOS_POR_HECHO,
-             total=SEGUNDOS_EN_TOTAL):
+             total=SEGUNDOS_EN_TOTAL, buscar_documentos=None):
     """Devuelve {diferencias, descartados, revisados}. `diferencias` trae los campos de la ruta 6.
 
-    `paginas`: [{documento, pagina, texto}] de todos los documentos. Un hecho que falla o
+    `paginas`: [{documento, pagina, texto}] de todos los documentos. `buscar_documentos`:
+    función opcional (texto, cuantos) -> fragmentos (p. ej., la Knowledge Base); si no se da o
+    devuelve None, se buscan por palabras (BM25) en `paginas`. Un hecho que falla o
     que no alcanza a revisarse antes de `total` segundos se cuenta y se salta.
     """
     elegibles = [h for h in hechos if h["tipo"] in TIPOS]
     trozos = busqueda.trozos_de_paginas(paginas)
     descartados = Counter()
-    raices = [_claves_de_pagina(p["texto"]) for p in paginas]
+    raices = [claves_de_sonido(p["texto"]) for p in paginas]
     if not elegibles or not trozos:
         return {"diferencias": [], "descartados": {}, "revisados": 0}
     vence = time.monotonic() + total
@@ -123,9 +125,10 @@ def calcular(hechos, paginas, pedir_json, hilos=HILOS, segundos=SEGUNDOS_POR_HEC
     def revisar_hecho(hecho):
         if time.monotonic() > vence - 5:
             return None, "sin tiempo"
-        fragmentos = busqueda.cercanos_en_documentos(
-            f"{hecho['texto']} {hecho['cita']}", trozos, FRAGMENTOS
-        )
+        consulta = f"{hecho['texto']} {hecho['cita']}"
+        fragmentos = buscar_documentos(consulta, FRAGMENTOS) if buscar_documentos else None
+        if fragmentos is None:
+            fragmentos = busqueda.cercanos_en_documentos(consulta, trozos, FRAGMENTOS)
         if not fragmentos:
             return None, "sin fragmentos cercanos"
         try:
@@ -168,7 +171,7 @@ def comprobar(salida, hecho, fragmentos, paginas, raices=None):
         return _comprobar_difiere(salida, hecho, fragmentos)
     if resultado == "no_lo_menciona":
         if raices is None:
-            raices = [_claves_de_pagina(p["texto"]) for p in paginas]
+            raices = [claves_de_sonido(p["texto"]) for p in paginas]
         return _comprobar_no_aparece(salida, hecho, fragmentos, paginas, raices)
     return None, "salida sin forma"
 
@@ -273,26 +276,7 @@ def _aparece_en_documentos(dato, paginas, claves_por_pagina):
         return True
     if re.search(r"\d", dato):
         return False
-    buscadas = {_sonido(w) for w in re.findall(r"\w+", simplificar(dato))
-                if len(w) > 2 and w not in busqueda.COMUNES}
-    if not buscadas:
-        return False
-    return any(buscadas <= claves for claves in claves_por_pagina)
-
-
-def _sonido(palabra):
-    """Clave aproximada de cómo suena una palabra en español (sin tildes ni mayúsculas)."""
-    w = re.sub(r"[^a-zñ]", "", simplificar(palabra))
-    for antes, despues in (("h", ""), ("ll", "y"), ("qu", "k"), ("c(?=[ei])", "s"), ("c", "k"),
-                           ("z", "s"), ("v", "b"), ("y", "i"), ("w", "u")):
-        w = re.sub(antes, despues, w)
-    return re.sub(r"(.)\1+", r"\1", w)
-
-
-def _claves_de_pagina(texto):
-    """Cómo suenan las palabras de una página, y también cada par seguido, juntas ("Luz Eny")."""
-    sonidos = [_sonido(w) for w in re.findall(r"\w+", simplificar(texto))]
-    return set(sonidos) | {a + b for a, b in zip(sonidos, sonidos[1:])}
+    return any(suena_en(dato, claves, busqueda.COMUNES) for claves in claves_por_pagina)
 
 
 def _en_minuscula(atribucion):

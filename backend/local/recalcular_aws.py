@@ -1,11 +1,13 @@
-"""Calcula y guarda las diferencias (ruta 6) de una audiencia que ya está en AWS, sin volver a
-transcribir: usa los hechos de DynamoDB y el texto de los PDF guardado en S3.
+"""Rehace pasos de una audiencia que ya está en AWS sin volver a transcribir: hablantes,
+hechos y diferencias, en ese orden (usa los turnos de S3, los hechos de DynamoDB y el texto
+de los PDF guardado en S3).
 
     uv run --no-project --python 3.12 --with-requirements requirements-dev.txt \
-        python local/diferencias_aws.py aud_xxx [--guardar] [--detalle] [--lambda]
+        python local/recalcular_aws.py aud_xxx [pasos...] [--guardar] [--detalle] [--lambda]
 
-Usa el perfil hackathon2 (o AWS_PROFILE) y la clave del secreto de Secrets Manager. Sin
---guardar solo muestra lo que saldría. Con --lambda lo hace (y guarda) la Lambda de procesar.
+pasos: hablantes, hechos, diferencias (por defecto, diferencias). Usa el perfil hackathon2 (o
+AWS_PROFILE) y la clave del secreto de Secrets Manager. Sin --guardar solo muestra lo que
+saldría (solo hablantes y diferencias). Con --lambda lo hace y lo guarda la Lambda de procesar.
 """
 import json
 import os
@@ -24,27 +26,39 @@ for nombre in ("AWS_ENDPOINT_URL", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
     os.environ.pop(nombre, None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from logica import diferencias  # noqa: E402
-from servicios import buscador, modelo, repositorio  # noqa: E402
+from logica import diferencias, hablantes, normalizar  # noqa: E402
+from servicios import almacen, buscador, modelo, repositorio  # noqa: E402
 
 
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    audiencia_id, guardar = sys.argv[1], "--guardar" in sys.argv
-    if "--lambda" in sys.argv:  # lo calcula y guarda la Lambda de procesar, en AWS
+    audiencia_id = sys.argv[1]
+    pasos = [p for p in sys.argv[2:] if not p.startswith("--")] or ["diferencias"]
+    if "--lambda" in sys.argv:
         import boto3
+        from botocore.config import Config
 
         inicio = time.monotonic()
-        r = boto3.client("lambda", config=boto3.session.Config(read_timeout=900)).invoke(
+        r = boto3.client("lambda", config=Config(read_timeout=900)).invoke(
             FunctionName="audiencias-procesar-transcripcion",
-            Payload=json.dumps({"recalcular_diferencias": audiencia_id}).encode(),
+            Payload=json.dumps({"recalcular": audiencia_id, "pasos": pasos}).encode(),
         )
-        print(json.loads(r["Payload"].read()), f"en {time.monotonic() - inicio:.0f} s")
+        print(json.dumps(json.loads(r["Payload"].read()), ensure_ascii=False, indent=1))
+        print(f"en {time.monotonic() - inicio:.0f} s")
         return
     meta = repositorio.leer_meta(audiencia_id)
     if not meta or meta["estado"] != "lista":
         raise SystemExit(f"{audiencia_id} no existe o no está lista")
+    if "hablantes" in pasos:
+        turnos = almacen.leer_turnos(audiencia_id)
+        r = hablantes.identificar(turnos, normalizar.resumen(turnos)["hablantes"], modelo.pedir_json)
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+    if "diferencias" in pasos:
+        mostrar_diferencias(audiencia_id)
+
+
+def mostrar_diferencias(audiencia_id):
     hechos = repositorio.leer_hechos(audiencia_id)
     paginas = buscador.todas_las_paginas(audiencia_id)
     print(f"{len(hechos)} hechos, {len(paginas)} páginas de documentos", flush=True)
@@ -66,7 +80,7 @@ def main():
     citas = {h["hecho_id"]: h["cita"] for h in hechos}
     for d in r["diferencias"]:
         print(json.dumps({**d, "cita_del_hecho": citas[d["hecho_id"]]}, ensure_ascii=False, indent=1))
-    if guardar:
+    if "--guardar" in sys.argv:
         repositorio.guardar_diferencias(audiencia_id, r["diferencias"])
         print("Guardadas en DynamoDB.")
 

@@ -57,3 +57,26 @@ def _simplificar(texto):
     if letras and letras[-1] == " ":
         letras.pop(), posiciones.pop()
     return "".join(letras), posiciones
+
+
+def sonido(palabra):
+    """Clave aproximada de cómo suena una palabra en español (sin tildes ni mayúsculas)."""
+    w = re.sub(r"[^a-zñ]", "", simplificar(palabra))
+    for antes, despues in (("h", ""), ("ll", "y"), ("qu", "k"), ("c(?=[ei])", "s"), ("c", "k"),
+                           ("z", "s"), ("v", "b"), ("y", "i"), ("w", "u")):
+        w = re.sub(antes, despues, w)
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def claves_de_sonido(texto):
+    """Cómo suenan las palabras de un texto, y también cada par seguido, juntas ("Luz Eny")."""
+    sonidos = [sonido(w) for w in re.findall(r"\w+", simplificar(texto))]
+    return set(sonidos) | {a + b for a, b in zip(sonidos, sonidos[1:])}
+
+
+def suena_en(nombre, claves, ignorar=()):
+    """Si todas las palabras de `nombre` (de 3 letras o más, sin las de `ignorar`) suenan en
+    `claves` (de claves_de_sonido): "Ruth Dari" suena en un texto que dice "Ruth Dary"."""
+    buscadas = {sonido(w) for w in re.findall(r"\w+", simplificar(nombre))
+                if len(w) > 2 and w not in ignorar}
+    return bool(buscadas) and buscadas <= claves

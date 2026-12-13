@@ -6,8 +6,8 @@ la audiencia en `lista`. Cualquier falla la deja en `error` con un mensaje enten
 import time
 
 from entradas.api import calcular_enfoque
-from logica import diferencias, hechos, normalizar
-from servicios import almacen, buscador, documentos, modelo, repositorio, transcriptor
+from logica import diferencias, hablantes, hechos, normalizar
+from servicios import almacen, buscador, conocimiento, documentos, modelo, repositorio, transcriptor
 
 
 class FallaEntendible(Exception):
@@ -16,7 +16,9 @@ class FallaEntendible(Exception):
 
 def handler(evento, contexto=None):
     if "recalcular_diferencias" in evento:
-        return recalcular_diferencias(evento["recalcular_diferencias"])
+        return recalcular(evento["recalcular_diferencias"], ["diferencias"])
+    if "recalcular" in evento:
+        return recalcular(evento["recalcular"], evento.get("pasos") or [])
     detalle = evento.get("detail") or {}
     audiencia_id = detalle.get("TranscriptionJobName", "")
     meta = repositorio.leer_meta(audiencia_id) if audiencia_id.startswith("aud_") else None
@@ -55,16 +57,21 @@ def procesar(meta):
     if not turnos:
         raise FallaEntendible("El video no tiene voz que se pueda transcribir")
     almacen.guardar_turnos(audiencia_id, turnos)
-    repositorio.cambiar_estado(meta, "extrayendo", **normalizar.resumen(turnos))
+    resumen = normalizar.resumen(turnos)
+    repositorio.cambiar_estado(meta, "extrayendo", **resumen)
     avance(f"{len(turnos)} turnos")
+    roles = identificar_hablantes(meta, turnos, resumen["hablantes"])
+    avance(f"hablantes: {roles}")
 
-    resultado = hechos.extraer(turnos, modelo.pedir_json)
+    resultado = hechos.extraer(turnos, modelo.pedir_json, roles=roles)
     repositorio.guardar_hechos(audiencia_id, resultado["hechos"])
     repositorio.cambiar_estado(meta, "indexando")
     avance(f"{len(resultado['hechos'])} hechos, descartados {resultado['descartados']}")
 
     paginas = documentos.preparar(audiencia_id, [d["nombre"] for d in meta["documentos"]])
     avance(f"{paginas} páginas de documentos")
+    indexar(audiencia_id, turnos)
+    avance("indexado en la Knowledge Base")
     calcular_diferencias(audiencia_id, resultado["hechos"])
     avance("diferencias")
     try:
@@ -80,7 +87,8 @@ def calcular_diferencias(audiencia_id, lista_de_hechos):
     """Si falla, la audiencia igual queda lista, sin diferencias (la ruta 6 devuelve [])."""
     try:
         r = diferencias.calcular(
-            lista_de_hechos, buscador.todas_las_paginas(audiencia_id), modelo.pedir_json
+            lista_de_hechos, buscador.todas_las_paginas(audiencia_id), modelo.pedir_json,
+            buscar_documentos=buscador.buscador_de_documentos(audiencia_id),
         )
     except Exception as e:
         print(f"Procesar {audiencia_id}: no se pudieron calcular las diferencias: {e!r}")
@@ -91,13 +99,70 @@ def calcular_diferencias(audiencia_id, lista_de_hechos):
     return r
 
 
-def recalcular_diferencias(audiencia_id):
-    """Invocación manual (local/diferencias_aws.py --lambda): sin volver a transcribir."""
+PASOS = ("hablantes", "hechos", "indexar", "diferencias")
+
+
+def recalcular(audiencia_id, pasos):
+    """Invocación manual (local/recalcular_aws.py --lambda): rehace pasos sin transcribir.
+
+    Los pasos van en orden: hablantes -> hechos -> indexar -> diferencias (las diferencias
+    dependen de los hechos y del índice, y los hechos usan los roles de los hablantes).
+    """
     meta = repositorio.leer_meta(audiencia_id)
     if not meta or meta["estado"] != "lista":
         return {"error": f"{audiencia_id} no existe o no está lista"}
-    r = calcular_diferencias(audiencia_id, repositorio.leer_hechos(audiencia_id))
-    if r is None:
-        return {"error": "falló el cálculo; ver los logs"}
-    return {"diferencias": len(r["diferencias"]), "revisados": r["revisados"],
-            "descartados": r["descartados"]}
+    if not pasos or any(p not in PASOS for p in pasos):
+        return {"error": f"pasos debe ser una lista con {PASOS}"}
+    informe = {}
+    turnos = almacen.leer_turnos(audiencia_id) if {"hablantes", "hechos"} & set(pasos) else []
+    roles = meta.get("roles") or {}
+    if "hablantes" in pasos:
+        roles = identificar_hablantes(meta, turnos, normalizar.resumen(turnos)["hablantes"]) or roles
+        informe["hablantes"] = repositorio.leer_meta(audiencia_id)["hablantes"]
+    lista_de_hechos = None
+    if "hechos" in pasos:
+        r = hechos.extraer(turnos, modelo.pedir_json, roles=roles)
+        repositorio.guardar_hechos(audiencia_id, r["hechos"])
+        lista_de_hechos = r["hechos"]
+        informe["hechos"] = {"total": len(r["hechos"]), "descartados": r["descartados"]}
+    if "indexar" in pasos:
+        informe["indexar"] = indexar(audiencia_id, turnos or almacen.leer_turnos(audiencia_id))
+    if "diferencias" in pasos:
+        r = calcular_diferencias(
+            audiencia_id, lista_de_hechos or repositorio.leer_hechos(audiencia_id)
+        )
+        informe["diferencias"] = (
+            {"error": "falló el cálculo; ver los logs"} if r is None else
+            {"total": len(r["diferencias"]), "revisados": r["revisados"],
+             "descartados": r["descartados"]}
+        )
+    return informe
+
+
+def identificar_hablantes(meta, turnos, lista):
+    """Guarda en META los nombres comprobados y devuelve {hablante_id: rol}. Si falla, quedan
+    "Hablante N" y la audiencia sigue su curso."""
+    try:
+        r = hablantes.identificar(turnos, lista, modelo.pedir_json)
+    except Exception as e:
+        print(f"Procesar {meta['audiencia_id']}: no se pudieron identificar los hablantes: {e!r}")
+        return {}
+    repositorio.guardar_hablantes(meta["audiencia_id"], r["hablantes"], r["roles"])
+    print(f"Procesar {meta['audiencia_id']}: hablantes {r['hablantes']}; apoyos {r['apoyos']}; "
+          f"descartados {r['descartados']}")
+    return r["roles"]
+
+
+def indexar(audiencia_id, turnos):
+    """Publica los fragmentos en la Knowledge Base y espera el indexado, con tiempo acotado.
+    Si no hay KB o falla, la búsqueda sigue con BM25: no bloquea `lista`."""
+    if not conocimiento.configurada():
+        return "sin Knowledge Base"
+    try:
+        n = conocimiento.publicar(audiencia_id, turnos, buscador.todas_las_paginas(audiencia_id))
+        estado = conocimiento.sincronizar()
+    except Exception as e:
+        print(f"Procesar {audiencia_id}: falló el indexado en la Knowledge Base: {e!r}")
+        return "error"
+    print(f"Procesar {audiencia_id}: {n} fragmentos en la Knowledge Base, indexado {estado}")
+    return estado

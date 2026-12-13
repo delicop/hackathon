@@ -493,8 +493,53 @@ def test_procesar_calcula_diferencias_y_si_fallan_igual_queda_lista(transcribien
 def test_recalcular_diferencias_sin_transcribir(ruta_lista, monkeypatch):
     audiencia_id = ruta_lista.rsplit("/", 1)[1]
     monkeypatch.setattr(logica_diferencias, "calcular",
-                        lambda h, p, m: {"diferencias": [DIFERENCIA], "revisados": 3, "descartados": {}})
+                        lambda h, p, m, **k: {"diferencias": [DIFERENCIA], "revisados": 3, "descartados": {}})
     r = entradas.procesar.handler({"recalcular_diferencias": audiencia_id})
-    assert r == {"diferencias": 1, "revisados": 3, "descartados": {}}
+    assert r == {"diferencias": {"total": 1, "revisados": 3, "descartados": {}}}
     assert llamar("GET", ruta_lista + "/diferencias")[1]["diferencias"] == [DIFERENCIA]
     assert "error" in entradas.procesar.handler({"recalcular_diferencias": "nada"})
+
+
+def test_procesar_pone_nombres_y_los_hechos_ven_el_rol(transcribiendo, monkeypatch):
+    almacen.guardar_json(almacen.clave_crudo(transcribiendo), crudo_de_transcribe(
+        ("spk_0", "Llamamos a declarar a Judith Carvajal"),
+        ("spk_1", "Recibí llamadas después del entierro"),
+    ))
+    mensajes_de_hechos = []
+
+    def modelo_falso(sistema, mensaje, esquema, segundos):
+        propiedades = esquema["properties"]
+        if "hablantes" in propiedades:
+            return {"hablantes": [
+                {"hablante_id": "spk_0", "nombre": "", "rol": "presidencia", "cita": "Llamamos a declarar"},
+                {"hablante_id": "spk_1", "nombre": "Judith Carvajal", "rol": "declarante",
+                 "cita": "a declarar a Judith Carvajal"},
+            ]}
+        if "hechos" in propiedades:
+            mensajes_de_hechos.append(mensaje)
+            return {"hechos": []}
+        if "resultado" in propiedades:
+            raise AssertionError("sin hechos no hay diferencias que revisar")
+        return {"area": "penal", "area_nombre": "Penal", "preguntas": ["¿Qué pasó?"]}
+
+    monkeypatch.setattr(modelo, "pedir_json", modelo_falso)
+    entradas.procesar.handler(aviso(transcribiendo))
+    detalle = llamar("GET", f"/audiencias/{transcribiendo}")[1]
+    assert detalle["estado"] == "lista"
+    assert detalle["hablantes"] == [{"hablante_id": "spk_0", "nombre": "Presidencia"},
+                                    {"hablante_id": "spk_1", "nombre": "Judith Carvajal (declarante)"}]
+    assert "spk_1 (declarante): Recibí" in mensajes_de_hechos[0]
+
+    # Recalcular sin transcribir: si falla el modelo de hablantes, quedan los nombres guardados
+    # y los hechos se extraen con los roles guardados.
+    def falla_hablantes(sistema, mensaje, esquema, segundos):
+        if "hablantes" in esquema["properties"]:
+            raise TimeoutError("lento")
+        return modelo_falso(sistema, mensaje, esquema, segundos)
+
+    monkeypatch.setattr(modelo, "pedir_json", falla_hablantes)
+    r = entradas.procesar.handler({"recalcular": transcribiendo, "pasos": ["hablantes", "hechos"]})
+    assert "spk_1 (declarante): Recibí" in mensajes_de_hechos[-1]
+    assert r["hechos"] == {"total": 0, "descartados": {}}
+    assert r["hablantes"][1]["nombre"] == "Judith Carvajal (declarante)"
+    assert "error" in entradas.procesar.handler({"recalcular": transcribiendo, "pasos": ["otro"]})
