@@ -3,12 +3,14 @@
 Normaliza, extrae hechos, prepara los documentos para la búsqueda, calcula el enfoque y deja
 la audiencia en `lista`. Cualquier falla la deja en `error` con un mensaje entendible.
 """
+import json
 import time
 
 from entradas.api import calcular_enfoque
-from logica import diferencias, ficha, hablantes, hechos, momentos, normalizar
+from logica import diferencias, ficha, hablantes, hechos, momentos, normalizar, tiempos
 from servicios import (
-    almacen, buscador, conocimiento, documentos, medicion, modelo, repositorio, transcriptor,
+    almacen, buscador, conocimiento, documentos, medicion, modelo, reloj, repositorio,
+    transcriptor,
 )
 
 
@@ -56,17 +58,20 @@ def procesar(meta):
     crudo = almacen.leer_json(almacen.clave_crudo(audiencia_id))
     if crudo is None:
         raise RuntimeError("Transcribe terminó pero no dejó crudo.json")
-    turnos = normalizar.normalizar(crudo)
+    turnos, palabras = normalizar.con_palabras(crudo)
     if not turnos:
         raise FallaEntendible("El video no tiene voz que se pueda transcribir")
     almacen.guardar_turnos(audiencia_id, turnos)
+    almacen.guardar_json(almacen.clave_palabras(audiencia_id), palabras)
     resumen = normalizar.resumen(turnos)
     repositorio.cambiar_estado(meta, "extrayendo", **resumen)
     avance(f"{len(turnos)} turnos")
     roles = identificar_hablantes(meta, turnos, resumen["hablantes"])
     avance(f"hablantes: {roles}")
 
-    resultado = hechos.extraer(turnos, modelo.pedir_json, roles=roles)
+    resultado = hechos.extraer(
+        turnos, modelo.pedir_json, roles=roles, indice=reloj.de(audiencia_id)
+    )
     repositorio.guardar_hechos(audiencia_id, resultado["hechos"])
     repositorio.cambiar_estado(meta, "indexando")
     avance(f"{len(resultado['hechos'])} hechos, descartados {resultado['descartados']}")
@@ -107,7 +112,7 @@ def calcular_diferencias(audiencia_id, lista_de_hechos):
     return r
 
 
-PASOS = ("hablantes", "hechos", "indexar", "diferencias", "ficha", "momentos")
+PASOS = ("hablantes", "hechos", "indexar", "diferencias", "ficha", "momentos", "tiempos")
 
 
 def recalcular(audiencia_id, pasos):
@@ -130,7 +135,9 @@ def recalcular(audiencia_id, pasos):
         informe["hablantes"] = repositorio.leer_meta(audiencia_id)["hablantes"]
     lista_de_hechos = None
     if "hechos" in pasos:
-        r = hechos.extraer(turnos, modelo.pedir_json, roles=roles)
+        r = hechos.extraer(
+            turnos, modelo.pedir_json, roles=roles, indice=reloj.de(audiencia_id)
+        )
         repositorio.guardar_hechos(audiencia_id, r["hechos"])
         lista_de_hechos = r["hechos"]
         informe["hechos"] = {"total": len(r["hechos"]), "descartados": r["descartados"]}
@@ -151,7 +158,49 @@ def recalcular(audiencia_id, pasos):
         informe["momentos"] = calcular_momentos(
             audiencia_id, turnos or almacen.leer_turnos(audiencia_id), roles
         )
+    if "tiempos" in pasos:
+        informe["tiempos"] = recolocar_tiempos(audiencia_id)
     return informe
+
+
+def recolocar_tiempos(audiencia_id):
+    """Pone el segundo exacto en lo ya guardado de una audiencia, sin modelo ni Transcribe.
+
+    Antes deja una copia en S3. Solo cambian inicio_seg y fin_seg; repetirlo no cambia nada.
+    """
+    turnos, palabras = normalizar.con_palabras(almacen.leer_json(almacen.clave_crudo(audiencia_id)))
+    if turnos != almacen.leer_turnos(audiencia_id):
+        return {"error": "los turnos guardados no salen de su crudo.json; no se cambió nada"}
+    meta = repositorio.leer_meta(audiencia_id)
+    sin_clave = ("pk", "sk")
+    antes = {
+        "hechos": [{c: v for c, v in h.items() if c not in sin_clave}
+                   for h in repositorio.leer_hechos(audiencia_id)],
+        "diferencias": [{c: v for c, v in d.items() if c not in sin_clave}
+                        for d in repositorio.leer_diferencias(audiencia_id)],
+        "ficha": meta.get("ficha"), "momentos": meta.get("momentos"),
+    }
+    antes = json.loads(json.dumps(antes, default=int))  # DynamoDB da los números como Decimal
+    copia = almacen.clave_copia(audiencia_id, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    almacen.guardar_json(copia, antes)
+    almacen.guardar_json(almacen.clave_palabras(audiencia_id), palabras)
+
+    indice = tiempos.indice(palabras)
+    sin_ubicar = [h["hecho_id"] for h in antes["hechos"] if not tiempos.ubicar(
+        h["cita"], h["inicio_seg"], indice, h["hablante_id"])]
+    nuevos = tiempos.en_hechos(antes["hechos"], indice)
+    repositorio.guardar_hechos(audiencia_id, nuevos)
+    repositorio.guardar_diferencias(
+        audiencia_id, tiempos.en_diferencias(antes["diferencias"], nuevos)
+    )
+    if antes["ficha"]:
+        repositorio.guardar_ficha(
+            audiencia_id,
+            {**antes["ficha"], "citas": tiempos.en_citas(antes["ficha"]["citas"], indice)},
+        )
+    if antes["momentos"]:
+        repositorio.guardar_momentos(audiencia_id, tiempos.en_momentos(antes["momentos"], indice))
+    return {"hechos": len(nuevos), "hechos_sin_ubicar": sin_ubicar, "copia": copia}
 
 
 def identificar_hablantes(meta, turnos, lista):
@@ -192,6 +241,7 @@ def calcular_ficha(audiencia_id, turnos):
     except Exception as e:
         print(f"Procesar {audiencia_id}: no se pudo calcular la ficha: {e!r}")
         return None
+    r["citas"] = tiempos.en_citas(r["citas"], reloj.de(audiencia_id))
     repositorio.guardar_ficha(audiencia_id, r)
     print(f"Procesar {audiencia_id}: ficha con {len(r['citas'])} citas y {len(r['personas'])} personas")
     return r
@@ -200,7 +250,9 @@ def calcular_ficha(audiencia_id, turnos):
 def calcular_momentos(audiencia_id, turnos, roles):
     """Momentos a revisar (ruta 15). Si falla, la ruta devuelve []; no bloquea `lista`."""
     try:
-        r = momentos.calcular(turnos, modelo.pedir_json, roles)
+        r = momentos.calcular(
+            turnos, modelo.pedir_json, roles, indice=reloj.de(audiencia_id)
+        )
     except Exception as e:
         print(f"Procesar {audiencia_id}: no se pudieron calcular los momentos: {e!r}")
         return None

@@ -10,8 +10,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from logica import busqueda, chat
+from logica.chat import separar_lineas
 from logica.hablantes import limpiar_nombre
-from logica.textos import claves_de_sonido, simplificar, suena_en, usa_valoracion
+from logica.textos import buscar_literal, claves_de_sonido, simplificar, suena_en, usa_valoracion
 
 SEGUNDOS = 90
 PAGINAS_POR_DOCUMENTO = 2
@@ -113,8 +114,7 @@ def fragmentos_de_apoyo(ficha, turnos, paginas):
     elegidos = []
     for c in ficha["citas"]:
         if c["fuente"] == "video":
-            dentro = [b for b in bloques if b["inicio_seg"] <= c["inicio_seg"]]
-            candidato = dentro[-1] if dentro else None
+            candidato = _bloque_de(c, bloques)
         else:
             candidato = next(
                 ({"fuente": "documento", "inicio_seg": None, "texto": p["texto"],
@@ -124,6 +124,14 @@ def fragmentos_de_apoyo(ficha, turnos, paginas):
         if candidato and candidato not in elegidos:
             elegidos.append(candidato)
     return elegidos
+
+
+def _bloque_de(cita, bloques):
+    """El bloque que trae la cita. Se comprueba con el texto: dos turnos pueden compartir el
+    segundo en que uno termina y el otro empieza."""
+    dentro = [b for b in bloques if b["inicio_seg"] <= cita["inicio_seg"]]
+    con_la_cita = [b for b in dentro[-2:] if buscar_literal(cita["texto"], separar_lineas(b)[0])]
+    return (con_la_cita or dentro or [None])[-1]
 
 
 def texto_de_hablantes(hablantes):

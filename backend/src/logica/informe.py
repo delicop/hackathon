@@ -47,7 +47,7 @@ def armar(meta, hechos, diferencias, notas, preparado_por, fecha):
 
     doc.add_heading(f"Hechos ({len(hechos)})", 1)
     if hechos:
-        _parrafo(doc, "Cada minuto es el comienzo de la intervención donde está la cita.", gris=True)
+        _parrafo(doc, "Cada minuto es el momento en que empieza la cita.", gris=True)
         tabla = _tabla(doc, ("Minuto", "Hablante", "Hecho y cita"), (2.0, 4.0, 10.5))
         for h in hechos:
             celdas = tabla.add_row().cells

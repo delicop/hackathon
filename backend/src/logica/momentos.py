@@ -12,6 +12,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+from logica import tiempos
 from logica.hechos import ROTULOS
 from logica.textos import buscar_literal, simplificar, usa_valoracion
 
@@ -103,8 +104,10 @@ ESQUEMA_REVISION = {
 }
 
 
-def calcular(turnos, pedir_json, roles=None, segundos=SEGUNDOS):
-    """Devuelve {momentos, descartados}. `momentos` trae los campos de la ruta 15."""
+def calcular(turnos, pedir_json, roles=None, segundos=SEGUNDOS, indice=None):
+    """Devuelve {momentos, descartados}. `momentos` trae los campos de la ruta 15.
+
+    `indice` (logica/tiempos.py): para que inicio_seg sea el segundo exacto de la respuesta."""
     descartados = Counter()
     if not turnos:
         return {"momentos": [], "descartados": {}}
@@ -124,8 +127,9 @@ def calcular(turnos, pedir_json, roles=None, segundos=SEGUNDOS):
     with ThreadPoolExecutor(max_workers=HILOS) as grupo:
         firmes = list(grupo.map(lambda c: _sigue_en_pie(*c, turnos, roles, pedir_json, vence), candidatos))
     descartados["sí contesta"] += firmes.count(False)
-    quedan = sorted((c[0] for c, firme in zip(candidatos, firmes) if firme),
-                    key=lambda m: m["inicio_seg"])[:MAXIMO]
+    quedan = tiempos.en_momentos(
+        [c[0] for c, firme in zip(candidatos, firmes) if firme], indice
+    )[:MAXIMO]
     return {
         "momentos": [{"momento_id": f"m_{i:04d}", **m} for i, m in enumerate(quedan, 1)],
         "descartados": {m: n for m, n in descartados.items() if n},

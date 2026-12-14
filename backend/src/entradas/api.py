@@ -8,12 +8,12 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from logica import audio, chat, conversacion, enfoque, ficha, notas
+from logica import audio, chat, conversacion, enfoque, ficha, notas, tiempos
 from logica.validaciones import (
     SolicitudInvalida, validar_audiencia, validar_audio, validar_historial, validar_nota,
     validar_pregunta, validar_preparado_por, validar_texto_voz, validar_voz,
 )
-from servicios import almacen, buscador, funciones, limites, modelo, repositorio, voz
+from servicios import almacen, buscador, funciones, limites, modelo, reloj, repositorio, voz
 
 CHAT_SEG = 22  # el contrato promete menos de 25 en total
 ENFOQUE_SEG = 25
@@ -230,6 +230,8 @@ def preguntar(evento, audiencia_id):
     area = (meta.get("enfoque") or {}).get("area")
     contexto = conversacion.orientacion(orientar, historial, pregunta, sola)
     respuesta = chat.responder(sola, fragmentos, modelo.pedir_json, vence, area, contexto)
+    if any(c["fuente"] == "video" for c in respuesta["citas"]):
+        respuesta["citas"] = tiempos.en_citas(respuesta["citas"], reloj.de(audiencia_id))
     return responder(200, {**respuesta, "nota_agregada": None})
 
 

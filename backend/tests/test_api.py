@@ -372,7 +372,7 @@ def test_procesar_deja_la_audiencia_lista(transcribiendo, monkeypatch):
     assert [h["hablante_id"] for h in detalle["hablantes"]] == ["spk_0", "spk_1"]
     assert detalle["totales"] == {"hechos": 1, "diferencias": 0}
     (hecho,) = llamar("GET", ruta + "/hechos")[1]["hechos"]
-    assert (hecho["inicio_seg"], hecho["hablante_id"]) == (5, "spk_1")
+    assert (hecho["inicio_seg"], hecho["hablante_id"]) == (6, "spk_1")  # la cita empieza en la segunda palabra
     assert [t["hablante_id"] for t in llamar("GET", ruta + "/turnos")[1]["turnos"]] == ["spk_0", "spk_1"]
     assert llamar("GET", ruta + "/enfoque")[1]["area"] == "penal"
     clave = f"indice/{transcribiendo}/sentencia.pdf.paginas.json"

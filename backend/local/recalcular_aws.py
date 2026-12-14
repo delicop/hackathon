@@ -5,9 +5,11 @@ de los PDF guardado en S3).
     uv run --no-project --python 3.12 --with-requirements requirements-dev.txt \
         python local/recalcular_aws.py aud_xxx [pasos...] [--guardar] [--detalle] [--lambda]
 
-pasos: hablantes, hechos, indexar, diferencias, ficha, momentos (por defecto, diferencias). Usa el perfil hackathon2 (o
-AWS_PROFILE) y la clave del secreto de Secrets Manager. Sin --guardar solo muestra lo que
-saldría (solo hablantes y diferencias). Con --lambda lo hace y lo guarda la Lambda de procesar.
+pasos: hablantes, hechos, indexar, diferencias, ficha, momentos, tiempos (por defecto,
+diferencias). `tiempos` solo pone el segundo exacto en lo ya guardado, sin llamar al modelo, y
+antes deja una copia en S3. Usa el perfil hackathon2 (o AWS_PROFILE) y la clave del secreto de
+Secrets Manager. Sin --guardar solo muestra lo que saldría (solo hablantes y diferencias). Con
+--lambda lo hace y lo guarda la Lambda de procesar.
 """
 import json
 import os

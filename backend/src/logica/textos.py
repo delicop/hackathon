@@ -12,14 +12,22 @@ def buscar_literal(citado, original, fuente="video"):
     Las palabras deben estar seguidas y en el mismo orden; no se aceptan palabras ni
     números cortados. En documentos se tolera la nota al pie pegada a la última palabra.
     """
+    return next(buscar_todas(citado, preparar(original), fuente), None)
+
+
+def preparar(original):
+    """El original ya simplificado, para buscar muchas citas en él con `buscar_todas`."""
+    return _simplificar(original)
+
+
+def buscar_todas(citado, preparado, fuente="video"):
+    """Como buscar_literal, pero da una por una todas las veces que aparece, en orden."""
     buscado = simplificar(citado)
     if not buscado:
-        return None
-    donde, posiciones = _simplificar(original)
-    hallado = re.search(_con_bordes(buscado, fuente), donde)
-    if not hallado:
-        return None
-    return posiciones[hallado.start()], posiciones[hallado.end() - 1] + 1
+        return
+    donde, posiciones = preparado
+    for hallado in re.finditer(_con_bordes(buscado, fuente), donde):
+        yield posiciones[hallado.start()], posiciones[hallado.end() - 1] + 1
 
 
 def usa_valoracion(texto):

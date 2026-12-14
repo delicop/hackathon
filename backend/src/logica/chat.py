@@ -324,7 +324,8 @@ def rescatar(respuesta, comprobadas):
 
 
 def ubicar_cita(cita, fragmentos):
-    """Busca el texto citado en su fragmento. El segundo sale de la línea donde empieza."""
+    """Busca el texto citado en su fragmento. El segundo es el de la línea donde empieza; quien
+    llama lo afina con logica/tiempos.py."""
     n, texto = cita.get("fragmento"), cita.get("texto")
     if type(n) is not int or not 1 <= n <= len(fragmentos):
         raise RespuestaInvalida(f"la cita {cita['numero']} apunta a un fragmento que no existe")
@@ -333,7 +334,7 @@ def ubicar_cita(cita, fragmentos):
         raise RespuestaInvalida(f"el texto de la cita {cita['numero']} es muy corto")
 
     fragmento = fragmentos[n - 1]
-    original, lineas = _separar_lineas(fragmento)
+    original, lineas = separar_lineas(fragmento)
     hallado = buscar_literal(texto, original, fragmento["fuente"])
     if not hallado:
         raise RespuestaInvalida(
@@ -350,7 +351,7 @@ def ubicar_cita(cita, fragmentos):
     }
 
 
-def _separar_lineas(fragmento):
+def separar_lineas(fragmento):
     """Texto sin segundos ni hablantes, y [(posición, inicio_seg)] de cada línea."""
     if fragmento["fuente"] != "video":
         return fragmento["texto"], []

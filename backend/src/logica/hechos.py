@@ -1,6 +1,7 @@
 """Paso B3: extraer hechos de los turnos con el modelo, y comprobarlos contra la transcripción.
 
-Los tiempos y el hablante de cada hecho no los da el modelo: salen del turno donde está la cita.
+Los tiempos y el hablante de cada hecho no los da el modelo. El hablante sale del turno donde está
+la cita, y los tiempos de sus palabras (logica/tiempos.py) o, si faltan, de ese turno.
 """
 import difflib
 import secrets
@@ -8,6 +9,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+from logica import tiempos
 from logica.textos import buscar_literal, simplificar, usa_valoracion
 
 BLOQUE_SEG = 8 * 60
@@ -76,10 +78,12 @@ ESQUEMA = {
 }
 
 
-def extraer(turnos, pedir_json, hilos=HILOS, segundos=SEGUNDOS_POR_BLOQUE, roles=None):
+def extraer(turnos, pedir_json, hilos=HILOS, segundos=SEGUNDOS_POR_BLOQUE, roles=None,
+            indice=None):
     """Devuelve {hechos, descartados, bloques}. `hechos` ya trae los campos de la ruta 5.
 
     `roles`: {hablante_id: rol} (de logica/hablantes.py), para atribuir bien cada frase.
+    `indice`: el de logica/tiempos.py, para dar el segundo exacto de cada cita.
 
     Un bloque que falla se reintenta una vez; si vuelve a fallar, se lanza el error.
     """
@@ -97,7 +101,8 @@ def extraer(turnos, pedir_json, hilos=HILOS, segundos=SEGUNDOS_POR_BLOQUE, roles
     hechos, repetidos = quitar_repetidos(candidatos)
     if repetidos:
         descartados["repetido del traslape"] += repetidos
-    hechos.sort(key=lambda h: (h["inicio_seg"], h["fin_seg"]))
+    # Después de quitar repetidos: esa cercanía se mide entre turnos, como siempre.
+    hechos = tiempos.en_hechos(hechos, indice)
     return {
         "hechos": [{"hecho_id": f"h_{i:04d}", **h} for i, h in enumerate(hechos, 1)],
         "descartados": dict(descartados),

@@ -11,7 +11,14 @@ FIN_DE_ORACION = ".?!…"
 
 
 def normalizar(crudo):
-    """Un turno nuevo cada vez que cambia el hablante, o en una pausa tras 60 s del mismo.
+    return con_palabras(crudo)[0]
+
+
+def con_palabras(crudo):
+    """(turnos, palabras). `palabras` trae, por cada turno, sus palabras con los segundos en que
+    empieza y termina cada una (para logica/tiempos.py); unidas con espacios dan su texto.
+
+    Un turno nuevo cada vez que cambia el hablante, o en una pausa tras 60 s del mismo.
 
     Admite las etiquetas de hablante en cada palabra (`speaker_label`, formato actual) o en
     `results.speaker_labels.segments` (formato anterior). Sin etiquetas, hablante_id es None.
@@ -23,7 +30,7 @@ def normalizar(crudo):
         contenido = item["alternatives"][0]["content"]
         if item["type"] == "punctuation":
             if actual:
-                actual["texto"] += contenido
+                actual["palabras"][-1][0] += contenido
                 if contenido in FIN_DE_ORACION:
                     actual["oracion_cerrada"] = True
             continue
@@ -33,13 +40,18 @@ def normalizar(crudo):
             turnos.append(actual)
             actual = None
         if actual is None:
-            actual = {"inicio": inicio, "hablante_id": hablante, "texto": contenido}
-        else:
-            actual["texto"] += " " + contenido
+            actual = {"inicio": inicio, "hablante_id": hablante, "palabras": []}
+        actual["palabras"].append([contenido, inicio, fin])
         actual["fin"], actual["oracion_cerrada"], ultima = fin, False, fin
     if actual:
         turnos.append(actual)
-    return [_a_turno(t) for t in turnos]
+    salida, palabras = [], []
+    for t in turnos:
+        turno = _a_turno({**t, "texto": " ".join(p[0] for p in t["palabras"])})
+        salida.append(turno)
+        palabras.append({"inicio_seg": turno["inicio_seg"], "hablante_id": t["hablante_id"],
+                         "palabras": t["palabras"]})
+    return salida, palabras
 
 
 def desde_whisper(segmentos):

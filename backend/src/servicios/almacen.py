@@ -72,6 +72,15 @@ def clave_crudo(audiencia_id):
     return f"transcripciones/{audiencia_id}/crudo.json"
 
 
+def clave_palabras(audiencia_id):
+    """Las palabras con sus tiempos. Aparte de turnos.json: la ruta 9 no las necesita."""
+    return f"transcripciones/{audiencia_id}/palabras.json"
+
+
+def clave_copia(audiencia_id, cuando):
+    return f"transcripciones/{audiencia_id}/copias/antes_de_tiempos_{cuando}.json"
+
+
 def guardar_turnos(audiencia_id, turnos):
     """Guarda la transcripción completa, ordenada por tiempo."""
     guardar_json(clave_turnos(audiencia_id), sorted(turnos, key=lambda t: t["inicio_seg"]))
