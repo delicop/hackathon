@@ -8,7 +8,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from logica import busqueda
-from servicios import almacen, conocimiento, documentos, repositorio
+from servicios import almacen, conocimiento, cronometro, documentos, repositorio
 
 POR_FUENTE = busqueda.MAXIMO_POR_FUENTE
 
@@ -31,7 +31,12 @@ def buscar(audiencia_id, pregunta):
             print(f"Buscador: la KB no tiene nada de {audiencia_id}; se usa BM25")
         except Exception as e:
             print(f"Buscador: falló la KB ({e!r}); se usa BM25")
-    return busqueda.elegir(pregunta, almacen.leer_turnos(audiencia_id), _paginas(audiencia_id))
+    with cronometro.etapa("turnos_s3"):
+        turnos = almacen.leer_turnos(audiencia_id)
+    with cronometro.etapa("paginas_s3"):
+        paginas = _paginas(audiencia_id)
+    with cronometro.etapa("bm25"):
+        return busqueda.elegir(pregunta, turnos, paginas)
 
 
 def buscador_de_documentos(audiencia_id):

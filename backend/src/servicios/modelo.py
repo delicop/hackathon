@@ -9,7 +9,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 
-from servicios import medicion
+from servicios import cronometro, medicion
 
 CONEXION_SEG = 2
 MAXIMO_TOKENS = 4096
@@ -25,15 +25,16 @@ def pedir_json(sistema, mensaje, esquema, segundos):
     No reintenta. Lanza TimeoutError si no alcanza a responder en `segundos`.
     """
     proveedor = os.environ.get("MODELO_PROVEEDOR", "bedrock")
-    if proveedor == "anthropic":
-        from servicios import modelo_anthropic
+    with cronometro.etapa("modelo"):
+        if proveedor == "anthropic":
+            from servicios import modelo_anthropic
 
-        return sin_cierres_sobrantes(
-            modelo_anthropic.pedir_json(sistema, mensaje, esquema, segundos)
-        )
-    if proveedor != "bedrock":
-        raise RuntimeError(f"MODELO_PROVEEDOR={proveedor!r} no existe: usa bedrock o anthropic")
-    return sin_cierres_sobrantes(_pedir_bedrock(sistema, mensaje, esquema, segundos))
+            salida = modelo_anthropic.pedir_json(sistema, mensaje, esquema, segundos)
+        elif proveedor == "bedrock":
+            salida = _pedir_bedrock(sistema, mensaje, esquema, segundos)
+        else:
+            raise RuntimeError(f"MODELO_PROVEEDOR={proveedor!r} no existe: usa bedrock o anthropic")
+    return sin_cierres_sobrantes(salida)
 
 
 def sin_cierres_sobrantes(valor):

@@ -119,7 +119,7 @@ Resources:
               Action: polly:SynthesizeSpeech  # ruta 12
               Resource: "*"
             - Effect: Allow
-              Action: [transcribe:StartStreamTranscription, transcribe:StartStreamTranscriptionWebSocket]  # ruta 13
+              Action: [transcribe:StartStreamTranscription, transcribe:StartStreamTranscriptionWebSocket]  # rutas 13 y 17
               Resource: "*"
             - Effect: Allow
               Action: s3:ListBucket  # sin esto S3 responde 403 en vez de 404

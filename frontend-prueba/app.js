@@ -72,6 +72,7 @@ const borrarNota = (id, notaId) => pedirJson("POST", "/audiencias/" + encodeURIC
 const obtenerMomentos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/momentos");
 const obtenerDiferencias = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/diferencias");
 const pedirInforme = (id, firma) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/informe", firma ? { preparado_por: firma } : {});
+const pedirEnlaceVivo = () => pedirJson("POST", "/voz/escuchar/enlace", undefined, { ms: MS_HABLAR }); // { url, formato, frecuencia, vence_en_seg }
 const pedirTranscripcion = (audioBase64, senal) => pedirJson("POST", "/voz/escuchar", { audio_base64: audioBase64, formato: "webm" }, { ms: MS_ESCUCHAR, senal });
 const obtenerEnfoque = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/enfoque");
 const crearAudiencia = (cuerpo) => pedirJson("POST", "/audiencias", cuerpo);
@@ -268,6 +269,7 @@ function actualizarSeguimiento() {
 
 function limpiarSeguimiento() {
   seguidores = [];
+  turnosActuales = [];
   $("lista-hechos").replaceChildren();
   $("lista-turnos").replaceChildren();
   $("estado-turnos").textContent = "";
@@ -377,6 +379,7 @@ async function cargarTurnos(id, hablantes) {
     if (id !== idAbierto) return;
     const turnos = datos.turnos || [];
     if (turnos.length === 0) { aviso.textContent = "Sin transcripción"; return; }
+    turnosActuales = turnos;
     const elementos = pintarTurnos(turnos, hablantes);
     const clave = (i, t) => i + (i >= 0 && terminoHace(turnos[i], t) ? "s" : "");
     seguidores.push(crearSeguidor($("lista-turnos"), turnos, elementos, clave, (i, t) => {
@@ -547,13 +550,13 @@ function pintarSugerencias(preguntas) {
 // ---------------------------------------------------------------
 const NOMBRES_TIPO_MOMENTO = { sin_respuesta_directa: "Sin respuesta directa", pidio_repetir: "Pidió repetir" };
 const NOMBRES_RESULTADO = { difiere: "El documento dice otra cosa", no_aparece: "No aparece en el documento" };
-const SEGUNDOS_PREVIOS_MOMENTO = 8; // para oír la pregunta antes de la respuesta
+let turnosActuales = []; // para buscar dónde empieza la pregunta de cada momento
 
 function botonMinuto(segundos, saltoSeg) {
   const b = crearElemento("button", "marca", formatoTiempo(segundos));
   b.type = "button";
   b.title = "Ir al video";
-  b.addEventListener("click", () => saltarA(Math.max(0, saltoSeg === undefined ? segundos : saltoSeg)));
+  b.addEventListener("click", () => saltarA(Math.max(0, saltoSeg === undefined ? segundos : (typeof saltoSeg === "function" ? saltoSeg() : saltoSeg))));
   return b;
 }
 
@@ -615,7 +618,7 @@ function pintarMomentos(momentos) {
   if (momentos.length === 0) ul.append(crearElemento("li", "", "No se encontraron momentos para revisar"));
   for (const m of momentos) {
     const li = crearElemento("li", "momento");
-    li.append(botonMinuto(m.inicio_seg, m.inicio_seg - SEGUNDOS_PREVIOS_MOMENTO), " ",
+    li.append(botonMinuto(m.inicio_seg, () => inicioDePregunta(turnosActuales, m)), " ",
       crearElemento("strong", "", NOMBRES_TIPO_MOMENTO[m.tipo] || m.tipo));
     li.append(crearElemento("div", "", m.descripcion),
       crearElemento("div", "cita", "Pregunta: \u201C" + m.pregunta + "\u201D"),
@@ -701,7 +704,10 @@ const CLAVE_VOZ = "voz_elegida";
 const MS_CALIBRACION = 700;       // ruido de fondo al empezar
 const MS_VOZ_PARA_ABRIR = 250;    // voz sostenida para abrir un turno
 const MS_VOZ_PARA_INTERRUMPIR = 350;
-const MS_SILENCIO_PARA_CERRAR = 1200;
+const MEDIR = new URLSearchParams(location.search).get("medir") === "1"; // medición en consola
+const MS_PREVIO_PCM = 1500;       // audio guardado desde antes de detectar la voz (transcripción en vivo)
+const MS_ESPERA_FINAL = 900;      // tras el último cuadro, lo máximo que se espera el resultado final
+const MS_SIN_TEXTO_VIVO = 2000;   // sin texto en 2 s: se usa /voz/escuchar con el clip
 const MS_VOZ_MINIMA = 300;        // nunca se envía un clip con menos voz
 const MS_PREVIO_MAX = 2000;       // la grabación en espera se reinicia cada 2 s (conserva el inicio de la frase)
 const MS_MAX_TURNO = 28000;       // el servidor acepta 30 s
@@ -720,7 +726,12 @@ let contadorPreguntas = 0;
 function vozElegida() { return $("sel-voz").value; }
 function crearAudio(base64) { return new Audio("data:audio/mpeg;base64," + base64); }
 
-// Hay un cupo diario de voz: los audios fijos se piden solo cuando se necesitan.
+// Hay un cupo diario de voz. Los audios fijos se guardan en memoria y en localStorage (por voz y texto),
+// así una frase ya pedida no se vuelve a pedir ni al recargar la página.
+const PREFIJO_CACHE = "vozcache|";
+function leerCache(clave) { try { return localStorage.getItem(PREFIJO_CACHE + clave); } catch (e) { return null; } }
+function guardarCache(clave, b64) { try { localStorage.setItem(PREFIJO_CACHE + clave, b64); } catch (e) { /* sin espacio */ } }
+
 // Devuelve el Audio si ya está listo (o null y lo empieza a generar); con esperar=true espera.
 function audioFijo(texto, esperar) {
   const clave = vozElegida() + "|" + texto;
@@ -728,11 +739,22 @@ function audioFijo(texto, esperar) {
   if (guardado instanceof Audio) return esperar ? Promise.resolve(guardado) : guardado;
   let promesa = guardado;
   if (!promesa) {
-    promesa = pedirVoz(texto).then((r) => { const au = crearAudio(r.audio_base64); audiosFijos.set(clave, au); return au; });
+    const enCache = leerCache(clave);
+    if (enCache) {
+      const au = crearAudio(enCache);
+      audiosFijos.set(clave, au);
+      return esperar ? Promise.resolve(au) : au;
+    }
+    promesa = pedirVoz(texto).then((r) => { guardarCache(clave, r.audio_base64); const au = crearAudio(r.audio_base64); audiosFijos.set(clave, au); return au; });
     promesa.catch(() => audiosFijos.delete(clave));
     audiosFijos.set(clave, promesa);
   }
   return esperar ? promesa : null;
+}
+
+// Al iniciar la conversación: las 6 respuestas de charla y los 3 rellenos, para que suenen de inmediato.
+function precargarFijos() {
+  for (const texto of [...FRASES_CHARLA, ...RELLENOS]) audioFijo(texto, false);
 }
 
 // ---- pantalla ----
@@ -764,6 +786,18 @@ function ponerFase(fase) {
 }
 
 // ---- audio ----
+// Medición (solo con ?medir=1): tiempos del turno actual desde el fin de la voz.
+function marcar(nombre) {
+  if (MEDIR && conv && conv.medida && conv.medida[nombre] === undefined) conv.medida[nombre] = performance.now();
+}
+function informarMedida(m) {
+  if (!MEDIR || !m) return;
+  const rel = (x) => (x === undefined ? null : Math.round(x - m.finVoz));
+  const r = { finDeVozACierre: rel(m.cierre), finDeVozATexto: rel(m.texto), finDeVozAPrimerSonido: rel(m.sonido), finDeVozARespuesta: rel(m.respuesta), fuenteTexto: m.fuente };
+  (window.__medidas = window.__medidas || []).push(r);
+  console.log("[medir]", JSON.stringify(r));
+}
+
 function hayAudioSonando() { return !!audioActual && !audioActual.paused && !audioActual.ended; }
 
 // Resuelve al terminar, al cortarse, al fallar o al vencer el tiempo; nunca rechaza ni se queda colgada.
@@ -780,7 +814,7 @@ function reproducir(audio) {
       if (audioActual === audio && audio.paused) audioActual = null;
       resolver();
     };
-    const arranco = () => { clearTimeout(relojes[0]); };
+    const arranco = () => { clearTimeout(relojes[0]); marcar("sonido"); };
     eventos.forEach((ev) => audio.addEventListener(ev, fin));
     audio.addEventListener("playing", arranco);
     relojes.push(setTimeout(() => { audio.pause(); fin(); }, MS_INICIO_AUDIO)); // no arrancó
@@ -796,6 +830,101 @@ function blobABase64(blob) {
     lector.onerror = () => rechazar(new Error("No se pudo leer la grabación"));
     lector.readAsDataURL(blob);
   });
+}
+
+// ---- transcripción en vivo (ruta 17): el texto está casi listo cuando la persona termina ----
+const CODIGO_WORKLET = "class Captura extends AudioWorkletProcessor{process(e){const c=e[0]&&e[0][0];if(c)this.port.postMessage(c.slice(0));return true;}}registerProcessor('captura-pcm',Captura);";
+const BYTES_CUADRO = 3200; // 100 ms de PCM 16 bits mono a 16 kHz
+
+async function prepararCapturaPcm(ctx, fuente) {
+  try {
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CODIGO_WORKLET], { type: "text/javascript" })));
+    const nodo = new AudioWorkletNode(ctx, "captura-pcm");
+    const mudo = ctx.createGain();
+    mudo.gain.value = 0; // el nodo necesita salida para que el navegador lo procese; no se oye
+    fuente.connect(nodo); nodo.connect(mudo); mudo.connect(ctx.destination);
+    const remuestrear = crearRemuestreador(ctx.sampleRate);
+    nodo.port.onmessage = (ev) => alLlegarPcm(aBytes(aInt16(remuestrear(ev.data))));
+    return nodo;
+  } catch (e) {
+    return null; // sin AudioWorklet: solo /voz/escuchar
+  }
+}
+
+function concatenar(trozos) {
+  const total = trozos.reduce((s, t) => s + t.length, 0);
+  const r = new Uint8Array(total);
+  let pos = 0;
+  for (const t of trozos) { r.set(t, pos); pos += t.length; }
+  return r;
+}
+
+function alLlegarPcm(bytes) {
+  if (!conv || conv.silenciada || conv.videoSonando) return;
+  conv.anillo.push(bytes);
+  conv.bytesAnillo += bytes.length;
+  while (conv.bytesAnillo - conv.anillo[0].length >= MS_PREVIO_PCM * 32) conv.bytesAnillo -= conv.anillo.shift().length; // 32 bytes por ms
+  if (conv.stream && !conv.stream.cerrado) encolarPcm(conv.stream, bytes);
+}
+
+function encolarPcm(s, bytes) {
+  s.buf = concatenar([s.buf, bytes]);
+  while (s.buf.length >= BYTES_CUADRO) {
+    enviarCuadro(s, s.buf.slice(0, BYTES_CUADRO));
+    s.buf = s.buf.slice(BYTES_CUADRO);
+  }
+}
+
+function enviarCuadro(s, pcm) {
+  const m = codificarAudio(pcm);
+  if (s.abierto) s.ws.send(m); else s.cola.push(m);
+}
+
+// Abre la transcripción en vivo al detectar la voz y le manda primero el audio guardado desde antes.
+function abrirStream() {
+  if (!conv.worklet) return null;
+  const s = { ws: null, abierto: false, cola: [], buf: new Uint8Array(0), cerrado: false, error: false, acum: crearAcumulador(), fin: null, alTerminar: null };
+  encolarPcm(s, concatenar(conv.anillo));
+  pedirEnlaceVivo().then((enlace) => {
+    if (s.error) return;
+    const ws = new WebSocket(enlace.url);
+    ws.binaryType = "arraybuffer";
+    s.ws = ws;
+    ws.onopen = () => { if (s.error) { ws.close(); return; } s.abierto = true; for (const m of s.cola) ws.send(m); s.cola = []; };
+    ws.onmessage = (ev) => {
+      let r;
+      try { r = interpretarMensaje(decodificarMensaje(new Uint8Array(ev.data))); } catch (e) { s.error = true; return; }
+      if (!r) return;
+      if (r.error) { s.error = true; if (s.alTerminar) s.alTerminar(); return; }
+      s.acum.agregar(r);
+      if (!s.cerrado) $("voz-parcial").textContent = "«" + s.acum.texto() + "»";
+      else if (!r.parcial && s.alTerminar) s.alTerminar(); // llegó el resultado final tras el último cuadro
+    };
+    ws.onerror = () => { s.error = true; if (s.alTerminar) s.alTerminar(); };
+    ws.onclose = () => { s.abierto = false; if (s.alTerminar) s.alTerminar(); };
+  }).catch(() => { s.error = true; if (s.alTerminar) s.alTerminar(); });
+  return s;
+}
+
+// Manda el cuadro final y devuelve una promesa con el último texto (o "" si no hay: se usa el clip).
+function finalizarStream(s, usar) {
+  s.cerrado = true;
+  if (!usar) { cerrarWs(s); return Promise.resolve(""); }
+  if (!s.abierto || s.error) { const t = s.acum.texto(); const sirve = s.abierto && !s.error; s.error = true; cerrarWs(s); return Promise.resolve(sirve ? t : ""); }
+  if (s.buf.length) { enviarCuadro(s, s.buf); s.buf = new Uint8Array(0); }
+  enviarCuadro(s, new Uint8Array(0)); // cuadro final
+  return new Promise((resolver) => {
+    const listo = () => { clearTimeout(reloj); s.alTerminar = null; const t = s.error ? "" : s.acum.texto(); cerrarWs(s); resolver(t); };
+    const reloj = setTimeout(listo, MS_ESPERA_FINAL);
+    s.alTerminar = listo;
+  });
+}
+
+function cerrarWs(s) { try { if (s.ws && s.ws.readyState <= 1) s.ws.close(); } catch (e) { /* ya cerrado */ } }
+
+function cancelarStream() {
+  if (conv && conv.stream) { conv.stream.error = true; conv.stream.cerrado = true; cerrarWs(conv.stream); conv.stream = null; }
+  $("voz-parcial").textContent = "";
 }
 
 // ---- grabación continua en espera ----
@@ -853,13 +982,16 @@ function pasoDeteccion() {
   if (hayVoz || conv.fase === "pensando" || conv.fase === "hablando") conv.ultimaActividad = ahora;
 
   if (conv.fase === "voz") {
-    if (hayVoz) { conv.vozTotal += dt; conv.msSilencio = 0; } else conv.msSilencio += dt;
-    if (conv.msSilencio >= MS_SILENCIO_PARA_CERRAR || ahora - conv.inicioGrabacion >= MS_MAX_TURNO) cerrarTurno();
+    if (hayVoz) { conv.vozTotal += dt; conv.msSilencio = 0; conv.ultimaVozTs = ahora; } else conv.msSilencio += dt;
+    const s = conv.stream;
+    const textoVivo = s && !s.error ? s.acum.texto() : "";
+    const necesario = silencioNecesario(textoVivo, { tieneTexto: !!textoVivo });
+    if (conv.msSilencio >= necesario || ahora - conv.inicioGrabacion >= MS_MAX_TURNO) cerrarTurno();
     return;
   }
   conv.msVoz = hayVoz ? conv.msVoz + dt : 0;
-  const necesario = conv.fase === "escuchando" ? MS_VOZ_PARA_ABRIR : MS_VOZ_PARA_INTERRUMPIR;
-  if (conv.msVoz >= necesario) {
+  const necesarioVoz = conv.fase === "escuchando" ? MS_VOZ_PARA_ABRIR : MS_VOZ_PARA_INTERRUMPIR;
+  if (conv.msVoz >= necesarioVoz) {
     const cortoVoz = conv.fase !== "escuchando";
     if (cortoVoz) cancelarTurnoEnCurso(); // interrupción: la app se calla
     abrirTurno(cortoVoz);
@@ -877,7 +1009,9 @@ function abrirTurno(cortoVoz) {
   conv.vozTotal = conv.msVoz;
   conv.msSilencio = 0;
   conv.turnoCortoVoz = cortoVoz;
+  conv.ultimaVozTs = performance.now();
   ponerFase("voz");
+  conv.stream = abrirStream(); // transcripción en vivo (null si no hay AudioWorklet)
 }
 
 function cerrarTurno() {
@@ -886,10 +1020,17 @@ function cerrarTurno() {
   const cortoVoz = conv.turnoCortoVoz;
   conv.controlador = new AbortController();
   const mio = conv;
+  const medida = MEDIR ? { finVoz: conv.ultimaVozTs, cierre: performance.now() } : null;
+  conv.medida = medida;
+  const vivo = conv.stream ? finalizarStream(conv.stream, enviarClip) : null;
+  conv.stream = null;
+  $("voz-parcial").textContent = "";
   if (enviarClip) ponerFase("pensando"); else ponerFase("escuchando");
   conv.msVoz = 0;
   detenerGrabador(enviarClip ? (blob) => {
-    if (conv === mio && conv.turno === miTurno) correrTurno(mio, miTurno, (vigente, senal) => procesarClip(blob, cortoVoz, vigente, senal));
+    if (conv === mio && conv.turno === miTurno) correrTurno(mio, miTurno, async (vigente, senal) => {
+      try { await procesarClip(blob, cortoVoz, vigente, senal, vivo, medida); } finally { informarMedida(medida); }
+    });
   } : null);
   empezarGrabador();
 }
@@ -897,7 +1038,10 @@ function cerrarTurno() {
 // Corta lo que la app estuviera haciendo. Lo que decía o buscaba queda PENDIENTE (no se pierde).
 function cancelarTurnoEnCurso() {
   if (!conv) return;
-  if (conv.habla) {
+  cancelarStream();
+  if (conv.habla && conv.habla.sinPendiente) {
+    conv.habla = null; // charla: nunca queda pendiente
+  } else if (conv.habla) {
     const h = conv.habla;
     estadoDialogo = interrumpirHablando(estadoDialogo, { id: h.id, pregunta: h.pregunta, respuesta: h.respuesta, citas: h.citas, frases: h.frases, indice: h.indice });
     conv.habla = null;
@@ -974,10 +1118,16 @@ async function retomarPendiente(conIntro, vigente, senal) {
   }
 }
 
-async function procesarClip(blob, cortoVoz, vigente, senal) {
-  const { texto } = await pedirTranscripcion(await blobABase64(blob), senal);
+async function procesarClip(blob, cortoVoz, vigente, senal, vivo, medida) {
+  let dicho = vivo ? (await vivo).trim() : "";
+  let fuente = "vivo";
+  if (!dicho) { // sin transcripción en vivo (o sin texto): se usa el clip completo, como antes
+    fuente = "clip";
+    const { texto } = await pedirTranscripcion(await blobABase64(blob), senal);
+    dicho = (texto || "").trim();
+  }
+  if (medida) { medida.texto = performance.now(); medida.fuente = fuente; }
   if (!vigente()) return;
-  const dicho = (texto || "").trim();
   if (!dicho && !cortoVoz) {
     if (!conv.avisoVacioDado) { // el aviso se da una vez seguida, no en cada ruido
       conv.avisoVacioDado = true;
@@ -1001,7 +1151,18 @@ async function procesarClip(blob, cortoVoz, vigente, senal) {
     case "retomar_con_intro": await retomarPendiente(true, vigente, senal); return;
   }
   conv.avisoVacioDado = false;
+  const charla = respuestaCharla(dicho);
+  if (charla) { await responderCharla(dicho, charla, vigente); return; }
   await responderPregunta(dicho, vigente, senal);
+}
+
+// Charla frecuente ("¿me escuchas?", "hola", "gracias"): se responde aquí, sin ir al chat ni al historial,
+// con una frase fija cuyo audio ya está guardado.
+async function responderCharla(pregunta, respuesta, vigente) {
+  agregarMensaje("pregunta", pregunta);
+  agregarMensaje("respuesta", crearElemento("div", "", respuesta));
+  if (conv && conv.medida) conv.medida.respuesta = performance.now();
+  await decir(respuesta, vigente);
 }
 
 async function responderPregunta(pregunta, vigente, senal) {
@@ -1009,20 +1170,34 @@ async function responderPregunta(pregunta, vigente, senal) {
   const id = ++contadorPreguntas;
   const idAudiencia = idAbierto;
   mio.pensandoCon = { id, pregunta };
-  const relleno = audioFijo(RELLENOS[rellenoSiguiente++ % RELLENOS.length], false);
-  if (relleno) reproducir(relleno);
+  // El relleno ("Déjame revisar…") solo suena si la respuesta tarda más de ~700 ms.
+  let relleno = null, llego = false;
+  const espera = esperaRelleno(pregunta);
+  const reloj = espera === null ? null : setTimeout(() => {
+    if (llego || !vigente()) return;
+    relleno = audioFijo(RELLENOS[rellenoSiguiente++ % RELLENOS.length], false);
+    if (relleno) reproducir(relleno);
+  }, espera);
   const datos = await enviarPregunta(pregunta, false, mio.controlPreguntas.signal);
+  llego = true;
+  clearTimeout(reloj);
+  if (mio.medida) mio.medida.respuesta = performance.now();
   if (relleno) relleno.pause();
   if (mio.pensandoCon && mio.pensandoCon.id === id) mio.pensandoCon = null;
   if (!datos || conv !== mio || idAudiencia !== idAbierto) return;
-  if (!vigente()) { // la interrumpieron mientras pensaba: la respuesta queda pendiente, sin hablar encima
-    estadoDialogo = llegoRespuesta(estadoDialogo, id, datos.respuesta, datos.citas || []);
+  const sinPendiente = tipoSinPendiente(datos.tipo); // charla o nota (tipo es opcional hasta que se despliegue)
+  if (!vigente()) { // la interrumpieron mientras pensaba: queda pendiente, sin hablar encima
+    estadoDialogo = llegoRespuesta(estadoDialogo, id, datos.respuesta, datos.citas || [], datos.tipo);
     pintarPendiente();
     return;
   }
-  if (datos.respuesta.trim() === TEXTO_SIN_INFO) await decir(TEXTO_SIN_INFO, vigente);
-  else await hablarFrases(nuevaHabla(id, pregunta, datos.respuesta, datos.citas || []), 0, vigente, senal);
-  if (!vigente()) return;
+  if (datos.tipo === "sin_informacion" || datos.respuesta.trim() === TEXTO_SIN_INFO) await decir(FRASE_SIN_INFO_VOZ, vigente); // en pantalla va el texto fijo
+  else {
+    const habla = nuevaHabla(id, pregunta, datos.respuesta, datos.citas || []);
+    habla.sinPendiente = sinPendiente;
+    await hablarFrases(habla, 0, vigente, senal);
+  }
+  if (!vigente() || sinPendiente) return; // una charla no dispara la oferta de retomar
   const oferta = alTerminarRespuesta(estadoDialogo);
   estadoDialogo = oferta.estado;
   if (oferta.ofrecer) await decir(FRASE_OFERTA, vigente);
@@ -1068,7 +1243,10 @@ async function iniciarConversacion() {
   if (conv) { flujo.getTracks().forEach((t) => t.stop()); ctx.close(); return; }
   const analizador = ctx.createAnalyser();
   analizador.fftSize = 1024;
-  ctx.createMediaStreamSource(flujo).connect(analizador);
+  const fuente = ctx.createMediaStreamSource(flujo);
+  fuente.connect(analizador);
+  const worklet = await prepararCapturaPcm(ctx, fuente);
+  if (conv) { flujo.getTracks().forEach((t) => t.stop()); ctx.close(); return; }
   const ahora = performance.now();
   conv = {
     flujo, ctx, analizador, muestras: new Float32Array(analizador.fftSize),
@@ -1078,18 +1256,22 @@ async function iniciarConversacion() {
     msVoz: 0, msSilencio: 0, vozTotal: 0, turno: 0, controlador: new AbortController(),
     grabador: null, avisoVacioDado: false, controlPreguntas: new AbortController(),
     habla: null, pensandoCon: null, turnoCortoVoz: false,
+    worklet, anillo: [], bytesAnillo: 0, stream: null, medida: null, ultimaVozTs: ahora,
   };
   conv.reloj = setInterval(pasoDeteccion, 50);
   $("video").pause(); // la voz de la audiencia no debe tomarse como pregunta
   conv.videoSonando = !$("video").paused;
   empezarGrabador();
   pintarEstadoVoz();
+  obtenerAudiencia(idAbierto).catch(() => {}); // llamada ligera para despertar el servidor
+  precargarFijos();
 }
 
 function silenciar() {
   if (!conv || conv.silenciada) return;
   conv.silenciada = true;
   conv.flujo.getAudioTracks().forEach((t) => { t.enabled = false; });
+  cancelarStream();
   detenerGrabador(null); // se descarta lo que hubiera grabado
   conv.msVoz = 0;
   if (conv.fase === "voz") conv.fase = "escuchando";
@@ -1115,6 +1297,9 @@ function terminarConversacion() {
   clearInterval(c.reloj);
   c.controlador.abort();
   c.controlPreguntas.abort();
+  if (c.stream) { c.stream.error = true; try { c.stream.ws && c.stream.ws.close(); } catch (e) { /* ya cerrado */ } }
+  if (c.worklet) { try { c.worklet.port.onmessage = null; c.worklet.disconnect(); } catch (e) { /* ya desconectado */ } }
+  $("voz-parcial").textContent = "";
   estadoDialogo = cambiarAudiencia(estadoDialogo);
   audiosPorPendiente.clear();
   pintarPendiente();
@@ -1130,6 +1315,7 @@ function alReproducirVideo() {
   if (!conv) return;
   cancelarTurnoEnCurso();
   conv.videoSonando = true;
+  cancelarStream();
   detenerGrabador(null);
   conv.msVoz = 0;
   if (conv.fase !== "escuchando") conv.fase = "escuchando";

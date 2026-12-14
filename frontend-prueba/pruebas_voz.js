@@ -96,4 +96,86 @@ prueba("cambio de audiencia descarta el pendiente", () => {
   assert.strictEqual(e.pendiente, null);
   assert.strictEqual(V.decidir(e, "sigue").accion, "sin_pendiente");
 });
+prueba("charla: frase entera sí; con pregunta sobre el caso no", () => {
+  for (const f of ["¿Me escuchas?", "Hola", "hola, buenas tardes", "Gracias.", "¿Qué puedes hacer?", "gracias, hasta luego"]) assert.strictEqual(V.esCharla(f), true, f);
+  for (const f of ["gracias, ¿y quién es Gloria?", "hola ¿qué dijo la testigo?", "¿qué puedes hacer por la víctima?", "", "sigue"]) assert.strictEqual(V.esCharla(f), false, f);
+});
+prueba("relleno: nunca en charla; en lo demás, tras 700 ms", () => {
+  assert.strictEqual(V.esperaRelleno("¿me escuchas?"), null);
+  assert.strictEqual(V.esperaRelleno("¿Quién es Gloria?"), 700);
+  assert.strictEqual(V.esperaRelleno("gracias, ¿y quién es Gloria?"), 700);
+});
+prueba("charla/nota no quedan pendientes; material y sin_informacion sí", () => {
+  assert.strictEqual(V.tipoSinPendiente("charla"), true);
+  assert.strictEqual(V.tipoSinPendiente("nota"), true);
+  assert.strictEqual(V.tipoSinPendiente("material"), false);
+  assert.strictEqual(V.tipoSinPendiente("sin_informacion"), false);
+  assert.strictEqual(V.tipoSinPendiente(undefined), false); // tipo opcional hasta que despliegue
+});
+prueba("una charla interrumpida mientras pensaba no borra lo pendiente anterior", () => {
+  let e = hablando("p1", 1);
+  e = V.interrumpirPensando(e, "p2", "gracias");
+  assert.strictEqual(e.pendiente.id, "p2");
+  e = V.llegoRespuesta(e, "p2", "De nada.", [], "charla");
+  assert.strictEqual(e.pendiente.id, "p1");
+  assert.strictEqual(V.decidir(e, "sigue").accion, "retomar_con_intro");
+});
+prueba("charla sin pendiente previo: no deja pendiente", () => {
+  let e = V.interrumpirPensando(V.estadoInicial(), "p2", "hola");
+  e = V.llegoRespuesta(e, "p2", "Hola.", [], "charla");
+  assert.strictEqual(e.pendiente, null);
+});
+prueba("una pregunta de material interrumpida sí queda pendiente (y olvida el previo)", () => {
+  let e = V.interrumpirPensando(hablando("p1", 1), "p2", "¿Quién?");
+  e = V.llegoRespuesta(e, "p2", "Ella.", [], "material");
+  assert.strictEqual(e.pendiente.id, "p2"); assert.strictEqual(e.pendiente.previo, null);
+});
+const turnos = [
+  { inicio_seg: 100, fin_seg: 110, hablante_id: "spk_0", texto: "Lo que sigue es otra cosa." },
+  { inicio_seg: 120, fin_seg: 130, hablante_id: "spk_0", texto: "¿Usted ha considerado a los autores materiales durante la investigación?" },
+  { inicio_seg: 150, fin_seg: 160, hablante_id: "spk_1", texto: "No, no lo he considerado." },
+];
+prueba("momento: empieza en el turno anterior de otro hablante que contiene la pregunta", () => {
+  const m = { inicio_seg: 150, hablante_id: "spk_1", pregunta: "ha considerado a los autores materiales durante la investigación" };
+  assert.strictEqual(V.inicioDePregunta(turnos, m), 120);
+});
+prueba("momento: no toma un turno del mismo hablante", () => {
+  const m = { inicio_seg: 150, hablante_id: "spk_0", pregunta: "ha considerado a los autores materiales" };
+  assert.strictEqual(V.inicioDePregunta(turnos, m), 142); // 8 s antes
+});
+prueba("momento: si no la encuentra, 8 s antes (sin pasar de 0)", () => {
+  assert.strictEqual(V.inicioDePregunta(turnos, { inicio_seg: 150, hablante_id: "spk_1", pregunta: "algo que no está" }), 142);
+  assert.strictEqual(V.inicioDePregunta([], { inicio_seg: 5, hablante_id: "spk_1", pregunta: "x" }), 0);
+  assert.strictEqual(V.inicioDePregunta(undefined, { inicio_seg: 50, hablante_id: null, pregunta: "x" }), 42);
+});
+prueba("momento: tope de 60 s hacia atrás", () => {
+  const lejos = [{ inicio_seg: 10, fin_seg: 20, hablante_id: "spk_0", texto: "¿Ha considerado a los autores materiales durante la investigación?" }];
+  assert.strictEqual(V.inicioDePregunta(lejos, { inicio_seg: 100, hablante_id: "spk_1", pregunta: "ha considerado a los autores materiales durante la investigación" }), 92);
+  assert.strictEqual(V.inicioDePregunta(lejos, { inicio_seg: 70, hablante_id: "spk_1", pregunta: "ha considerado a los autores materiales durante la investigación" }), 10);
+});
+prueba("momento: cita larga que sigue en el turno siguiente se encuentra por su comienzo", () => {
+  const m = { inicio_seg: 150, hablante_id: "spk_1", pregunta: "ha considerado a los autores materiales durante la investigación y los hechos posteriores" };
+  assert.strictEqual(V.inicioDePregunta(turnos, m), 120);
+});
+prueba("charla: respuestas fijas por categoría (máximo 6 audios)", () => {
+  assert.strictEqual(V.respuestaCharla("¿Me escuchas?"), "Sí, te escucho.");
+  assert.strictEqual(V.respuestaCharla("Hola"), "Hola, ¿qué quieres saber de la audiencia?");
+  assert.strictEqual(V.respuestaCharla("gracias"), "De nada.");
+  assert.strictEqual(V.respuestaCharla("hola, ¿me escuchas?"), "Sí, te escucho."); // manda "escucha"
+  assert.strictEqual(V.respuestaCharla("gracias, ¿y quién es Gloria?"), null);
+  assert.ok(V.FRASES_CHARLA.length <= 6);
+});
+prueba("fin de turno: base 700; corto 500 en charla/orden; colgante 1500; sin texto 1000", () => {
+  assert.strictEqual(V.silencioNecesario("¿Quién es Gloria"), 700);
+  assert.strictEqual(V.silencioNecesario(""), 700);
+  assert.strictEqual(V.silencioNecesario("¿me escuchas"), 500);
+  assert.strictEqual(V.silencioNecesario("espera"), 500);
+  assert.strictEqual(V.silencioNecesario("para"), 500);        // "para" es orden, no palabra colgante
+  assert.strictEqual(V.silencioNecesario("quiero saber si ella y"), 1500);
+  assert.strictEqual(V.silencioNecesario("la declarante dijo que"), 1500);
+  assert.strictEqual(V.silencioNecesario("pero"), 1500);
+  assert.strictEqual(V.silencioNecesario("¿qué dijo sobre"), 1500);
+  assert.strictEqual(V.silencioNecesario("", { tieneTexto: false }), 1000);
+  assert.strictEqual(V.silencioNecesario("no"), 700);           // "no" suelto no es orden
+});
 console.log(n + " pruebas pasaron");

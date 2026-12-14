@@ -3,6 +3,13 @@ import re
 import unicodedata
 
 VALORACIONES = re.compile(r"\b(?:mentir\w*|mient[ae]\w*|mint\w*|fals[oa]s?|falsedad\w*|contradi\w*)")
+# Preguntas que piden juzgar, aconsejar o predecir. El modelo también las marca.
+PIDE_VALORACION = re.compile(
+    r"\b(?:culpab\w*|inocen\w*|responsable\w*|mint\w*|mient[ae]\w*|mentir\w*|"
+    r"credib\w*|deberia\w*|debe\w* hacer|que hago|que hacer|recomiend\w*|aconsej\w*|"
+    r"conviene\w*|estrategia\w*|va\w* a ganar|ganara\w*|perdera\w*|condena\w*|absolv\w*|"
+    r"quien tiene la razon|tiene razon)"
+)
 ENTRE_COMILLAS = re.compile(r'"[^"]*"')
 
 

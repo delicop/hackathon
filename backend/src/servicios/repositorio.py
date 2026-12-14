@@ -195,6 +195,17 @@ def guardar_hablantes(audiencia_id, hablantes, roles):
     )
 
 
+def guardar_respuesta(audiencia_id, huella, datos):
+    """Una respuesta del chat, para poder repetirla sin confiar en el historial del cliente."""
+    tabla.put_item(Item={"pk": particion(audiencia_id), "sk": f"RESP#{huella}", **datos})
+
+
+def leer_respuesta(audiencia_id, huella):
+    return tabla.get_item(
+        Key={"pk": particion(audiencia_id), "sk": f"RESP#{huella}"}
+    ).get("Item")
+
+
 def guardar_momentos(audiencia_id, momentos):
     """Solo en META (ruta 15). Sin el campo, es que no se calcularon."""
     tabla.update_item(

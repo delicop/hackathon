@@ -223,7 +223,7 @@ def test_preguntar(solicitud, monkeypatch):
             {"numero": 2, "fuente": "documento", "inicio_seg": None,
              "texto": "confirma las amenazas", "documento": "sentencia.pdf", "pagina": 2},
         ],
-        "nota_agregada": None,
+        "tipo": "material", "nota_agregada": None,
     })
     # El texto del PDF quedó guardado en S3 para las siguientes búsquedas.
     clave = f"indice/{audiencia_id}/sentencia.pdf.paginas.json"
@@ -231,7 +231,7 @@ def test_preguntar(solicitud, monkeypatch):
     # Nada en común con el material: ni siquiera se llama al modelo.
     monkeypatch.setattr(modelo, "pedir_json", None)
     assert llamar("POST", ruta, {"pregunta": "¿Y el helicóptero?"}) == (
-        200, {"respuesta": chat.SIN_INFORMACION, "citas": [], "nota_agregada": None}
+        200, {"respuesta": chat.SIN_INFORMACION, "citas": [], "tipo": "sin_informacion", "nota_agregada": None}
     )
 
 
@@ -249,7 +249,7 @@ def test_preguntar_rechaza(solicitud, ruta_lista):
 def test_preguntar_sin_material(ruta_lista, monkeypatch):
     monkeypatch.setattr(modelo, "pedir_json", None)  # no debe llamarse
     assert llamar("POST", ruta_lista + "/preguntas", {"pregunta": "¿Qué dijo?"}) == (
-        200, {"respuesta": chat.SIN_INFORMACION, "citas": [], "nota_agregada": None}
+        200, {"respuesta": chat.SIN_INFORMACION, "citas": [], "tipo": "sin_informacion", "nota_agregada": None}
     )
 
 
@@ -659,3 +659,20 @@ def test_recalcular_ficha_sin_transcribir(ruta_lista, monkeypatch):
     r = entradas.procesar.handler({"recalcular": audiencia_id, "pasos": ["ficha"]})
     assert r["ficha"]["resumen"] == "Hubo amenazas [1]."
     assert llamar("GET", ruta_lista + "/resumen")[1]["citas"][0]["inicio_seg"] == 12
+
+
+def test_enlace_para_escuchar_en_vivo(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    http, r = llamar("POST", "/voz/escuchar/enlace")
+    assert http == 200 and (r["formato"], r["frecuencia"], r["vence_en_seg"]) == ("pcm", 16000, 60)
+    partes = urlsplit(r["url"])
+    assert (partes.scheme, partes.netloc, partes.path) == (
+        "wss", "transcribestreaming.us-east-1.amazonaws.com:8443", "/stream-transcription-websocket")
+    q = {c: v[0] for c, v in parse_qs(partes.query).items()}
+    assert (q["language-code"], q["media-encoding"], q["sample-rate"], q["X-Amz-Expires"]) == (
+        "es-US", "pcm", "16000", "60")
+    assert q["X-Amz-Credential"].endswith("/us-east-1/transcribe/aws4_request") and q["X-Amz-Signature"]
+    assert "local" in q["X-Amz-Credential"] and "SecretAccessKey" not in r["url"]
+    monkeypatch.setenv("LIMITE_VOZ", "0")
+    assert llamar("POST", "/voz/escuchar/enlace")[0] == 429

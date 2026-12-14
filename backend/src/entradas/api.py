@@ -8,12 +8,12 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from logica import audio, chat, conversacion, enfoque, ficha, notas, tiempos
+from logica import audio, charla, chat, conversacion, enfoque, ficha, notas, tiempos
 from logica.validaciones import (
     SolicitudInvalida, validar_audiencia, validar_audio, validar_historial, validar_nota,
     validar_pregunta, validar_preparado_por, validar_texto_voz, validar_voz,
 )
-from servicios import almacen, buscador, funciones, limites, modelo, reloj, repositorio, voz
+from servicios import almacen, buscador, cronometro, funciones, limites, modelo, reloj, repositorio, voz
 
 CHAT_SEG = 22  # el contrato promete menos de 25 en total
 ENFOQUE_SEG = 25
@@ -204,8 +204,18 @@ def turnos(evento, audiencia_id):
 
 
 def preguntar(evento, audiencia_id):
+    cronometro.empezar()
+    try:
+        with cronometro.etapa("total"):
+            return contestar(evento, audiencia_id)
+    finally:
+        cronometro.mostrar("chat")
+
+
+def contestar(evento, audiencia_id):
     vence = time.monotonic() + CHAT_SEG
-    meta = exigir_lista(audiencia_id)
+    with cronometro.etapa("meta"):
+        meta = exigir_lista(audiencia_id)
     cuerpo = leer_cuerpo(evento)
     pregunta = validar_pregunta(cuerpo)
     historial = validar_historial(cuerpo)
@@ -213,14 +223,39 @@ def preguntar(evento, audiencia_id):
     por_anotar = notas.separar_orden(pregunta)
     if por_anotar is not None:
         return anotar_desde_el_chat(audiencia_id, por_anotar)
-    limites.gastar("preguntas")
     # Las notas no son material del caso: tampoco entran por el historial.
-    historial = conversacion.limpiar_historial(
-        [t for t in historial if notas.separar_orden(t["pregunta"]) is None]
-    )
+    historial = [t for t in historial if notas.separar_orden(t["pregunta"]) is None]
+    ultima = historial[-1]["respuesta"] if historial else None
+    # La charla no dice a quién se refiere "ella": fuera, para no confundir.
+    utiles = [t for t in historial if not charla.es_turno_de_charla(t, chat.SIN_INFORMACION)]
+    tipo = charla.clasificar(pregunta, hay_historial=bool(utiles))
+    if tipo in ("repetir", "corto", "claro"):
+        return repetir_o_aclarar(meta, tipo, utiles, ultima, vence)
+    if tipo:
+        return responder_charla(charla.frase(tipo, ultima))
+    return responder_pregunta(meta, pregunta, utiles, vence)
+
+
+def responder_charla(texto):
+    return responder(200, {"respuesta": texto, "citas": [], "tipo": "charla", "nota_agregada": None})
+
+
+def responder_pregunta(meta, pregunta, historial, vence, sola=None, **forma):
+    """Busca, responde con citas y guarda la respuesta. `sola`: la pregunta, si ya se sabe
+    reescrita. `forma`: opciones de chat.responder."""
+    limites.gastar("preguntas")
+    audiencia_id = meta["audiencia_id"]
+    historial = conversacion.limpiar_historial(historial)
     orientar = ficha.texto_para_orientar(meta.get("ficha"), meta.get("hablantes"))
-    # Con historial, primero la pregunta se reescribe para que se entienda sola: con ella se busca.
-    sola = conversacion.reescribir(pregunta, historial, orientar, modelo.pedir_json)
+    nombres = [p["nombre"] for p in (meta.get("ficha") or {}).get("personas", [])] + [
+        h["nombre"] for h in meta.get("hablantes") or [] if not h["nombre"].startswith("Hablante ")]
+    de_charla = sola is None and charla.puede_serlo(pregunta, nombres)
+    if sola is None:
+        # Con historial, primero la pregunta se reescribe para que se entienda sola: con ella se
+        # busca. Si puede ser charla no hace falta: lo decide el modelo al responder.
+        sola = pregunta if de_charla else conversacion.reescribir(
+            pregunta, historial, orientar, modelo.pedir_json
+        )
     fragmentos = buscador.buscar(audiencia_id, sola)
     if ficha.pide_panorama(sola):
         apoyo = ficha.fragmentos_de_apoyo(
@@ -229,20 +264,75 @@ def preguntar(evento, audiencia_id):
         fragmentos = apoyo + [f for f in fragmentos if f not in apoyo]
     area = (meta.get("enfoque") or {}).get("area")
     contexto = conversacion.orientacion(orientar, historial, pregunta, sola)
-    respuesta = chat.responder(sola, fragmentos, modelo.pedir_json, vence, area, contexto)
-    if any(c["fuente"] == "video" for c in respuesta["citas"]):
-        respuesta["citas"] = tiempos.en_citas(respuesta["citas"], reloj.de(audiencia_id))
-    return responder(200, {**respuesta, "nota_agregada": None})
+    r = chat.responder(sola, fragmentos, modelo.pedir_json, vence, area, contexto,
+                       puede_ser_charla=de_charla, nombres=nombres, **forma)
+    if r.get("tipo") == "charla":
+        return responder_charla(r["respuesta"])
+    if any(c["fuente"] == "video" for c in r["citas"]):
+        with cronometro.etapa("segundo_exacto"):
+            r["citas"] = tiempos.en_citas(r["citas"], reloj.de(audiencia_id))
+    if r["citas"]:
+        try:
+            repositorio.guardar_respuesta(
+                audiencia_id, conversacion.huella(r["respuesta"]), {**r, "sola": sola}
+            )
+        except Exception as e:  # solo sirve para repetir: no vale perder la respuesta
+            print(f"Chat: no se pudo guardar la respuesta: {e!r}")
+    return responder(200, {**r, "tipo": "material" if r["citas"] else "sin_informacion",
+                           "nota_agregada": None})
+
+
+def repetir_o_aclarar(meta, pedido, historial, ultima, vence):
+    """"Repite", "más corto", "no te entendí", sobre la última respuesta con material.
+
+    El texto del historial lo manda el cliente y no trae las citas, así que nunca se devuelve:
+    solo sirve para reconocer una respuesta que dio este servidor. Esa sí trae sus citas, y se
+    vuelven a comprobar. Si no se reconoce o ya no se comprueba, se responde otra vez la pregunta.
+    """
+    audiencia_id = meta["audiencia_id"]
+    fija = next((f for frases in charla.FRASES.values() for f in frases if f == ultima), None)
+    if pedido == "repetir" and fija:
+        return responder_charla(fija)
+    if not historial:
+        return responder_charla(charla.frase("nada_que_repetir"))
+    anterior = historial[-1]["respuesta"]
+    if pedido == "repetir" and anterior == chat.SIN_INFORMACION:
+        return responder(200, {**chat.sin_informacion(), "tipo": "sin_informacion", "nota_agregada": None})
+    guardada = repositorio.leer_respuesta(audiencia_id, conversacion.huella(anterior))
+    if guardada and not chat.citas_en_el_material(
+        guardada["citas"], almacen.leer_turnos(audiencia_id), buscador.todas_las_paginas(audiencia_id)
+    ):
+        print("Chat: la respuesta guardada ya no se comprueba; se responde de nuevo")
+        guardada = None
+
+    def la_guardada():
+        return responder(200, {"respuesta": guardada["respuesta"], "citas": guardada["citas"],
+                               "tipo": "material", "nota_agregada": None})
+
+    if pedido == "repetir" and guardada:
+        return la_guardada()
+    # La última pregunta de verdad: "repite" y "no te entendí" no dicen qué se quería saber.
+    cual = next((i for i in range(len(historial) - 1, -1, -1)
+                 if charla.clasificar(historial[i]["pregunta"], hay_historial=True) is None), None)
+    if cual is None and not guardada:
+        return responder_charla(charla.frase("vaga"))
+    r = responder_pregunta(
+        meta, historial[cual]["pregunta"] if cual is not None else guardada["sola"],
+        historial[:cual or 0], vence, sola=guardada["sola"] if guardada else None,
+        **({} if pedido == "repetir" else {"frases": chat.MAS_CORTO if pedido == "corto" else chat.MAS_CLARO}),
+    )
+    if guardada and json.loads(r["body"])["tipo"] != "material":
+        return la_guardada()  # mejor repetir lo comprobado que decir que no hay nada
+    return r
 
 
 def anotar_desde_el_chat(audiencia_id, texto):
     """No llama al modelo: la nota queda con las palabras de la persona."""
     if not texto:
-        return responder(200, {"respuesta": notas.PIDE_TEXTO, "citas": [], "nota_agregada": None})
+        return responder_charla(notas.PIDE_TEXTO)
     nota = repositorio.crear_nota(audiencia_id, texto, None, ahora())
-    return responder(
-        200, {"respuesta": notas.confirmacion(texto), "citas": [], "nota_agregada": nota}
-    )
+    return responder(200, {"respuesta": notas.confirmacion(texto), "citas": [], "tipo": "nota",
+                           "nota_agregada": nota})
 
 
 def ver_notas(evento, audiencia_id):
@@ -312,6 +402,12 @@ def escuchar(evento):
     return responder(200, {"texto": voz.escuchar(codificacion, hz, preparado)})
 
 
+def enlace_para_escuchar(evento):
+    limites.gastar("voz")
+    return responder(200, {"url": voz.enlace_para_escuchar(), "formato": "pcm",
+                           "frecuencia": voz.HZ_ESCUCHA, "vence_en_seg": voz.VENCE_ESCUCHA_SEG})
+
+
 def calcular_enfoque(meta):
     """También la usará el final del procesamiento (paso B5)."""
     audiencia_id = meta["audiencia_id"]
@@ -352,6 +448,7 @@ RUTAS = [
     ("POST", r"/audiencias/([^/]+)/notas/n_(\d{1,8})/borrar", borrar_nota),
     ("POST", r"/voz/hablar", hablar),
     ("POST", r"/voz/escuchar", escuchar),
+    ("POST", r"/voz/escuchar/enlace", enlace_para_escuchar),
 ]
 
 

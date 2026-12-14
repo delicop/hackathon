@@ -110,3 +110,4 @@ h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
 #btn-voz[hidden], #btn-silenciar[hidden], #btn-terminar[hidden] { display: none; }
 #pendiente { flex: none; font-size: 0.85em; background: #fff3a0; padding: 0.2rem 0.4rem; margin-bottom: 0.2rem; }
 #pendiente[hidden] { display: none; }
+#voz-parcial { font-size: 0.85em; color: #555; font-style: italic; }

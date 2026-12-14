@@ -2,16 +2,22 @@
 import asyncio
 import os
 import re
+from urllib.parse import urlencode
 
 import boto3
+from botocore.auth import SigV4QueryAuth
+from botocore.awsrequest import AWSRequest
 
 VOCES = {"mia": "Mia", "lupe": "Lupe", "andres": "Andres"}  # es-MX, es-US y es-MX
 MOTOR = os.environ.get("MOTOR_POLLY", "neural")  # generative suena mejor pero tarda 8-17 s
 IDIOMA_ESCUCHA = os.environ.get("IDIOMA_ESCUCHA", "es-US")
+HZ_ESCUCHA = 16000
+VENCE_ESCUCHA_SEG = 60
 MAXIMO_TEXTO = 1500
 TROZO_SEG = 0.1  # el audio se manda en trozos de 100 ms, sin esperar entre uno y otro
 
 _region = os.environ.get("AWS_REGION", "us-east-1")
+_sesion = boto3.Session()
 _polly = None
 
 
@@ -31,6 +37,21 @@ def hablar(texto, voz="mia"):
         Text=limpiar_para_leer(texto), VoiceId=VOCES[voz], Engine=MOTOR, OutputFormat="mp3",
     )
     return r["AudioStream"].read()
+
+
+def enlace_para_escuchar():
+    """Enlace firmado (SigV4) del WebSocket de Transcribe Streaming: el navegador manda el audio
+    directo, sin pasar por aquí. La firma cubre host, ruta, idioma, formato y vencimiento: con él
+    no se puede pedir otra cosa, y solo sirve para abrir la conexión durante VENCE_ESCUCHA_SEG.
+    """
+    credenciales = _sesion.get_credentials().get_frozen_credentials()
+    pedido = AWSRequest(method="GET", url=(
+        f"wss://transcribestreaming.{_region}.amazonaws.com:8443/stream-transcription-websocket?"
+        + urlencode({"language-code": IDIOMA_ESCUCHA, "media-encoding": "pcm",
+                     "sample-rate": HZ_ESCUCHA})
+    ))
+    SigV4QueryAuth(credenciales, "transcribe", _region, expires=VENCE_ESCUCHA_SEG).add_auth(pedido)
+    return pedido.url
 
 
 def escuchar(codificacion, hz, audio):

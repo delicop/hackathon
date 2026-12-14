@@ -8,7 +8,8 @@ import secrets
 import time
 
 from logica.enfoque import AREAS
-from logica.textos import buscar_literal, simplificar, usa_valoracion
+from logica import charla
+from logica.textos import PIDE_VALORACION, buscar_literal, simplificar, usa_valoracion
 
 SIN_INFORMACION = "No hay información sobre eso en el material de esta audiencia."
 NO_VALORA = (
@@ -16,13 +17,6 @@ NO_VALORA = (
     "Esto es lo que dice el material:"
 )
 MAXIMO_FALTA = 120
-# Preguntas que piden juzgar, aconsejar o predecir. El modelo también las marca.
-PIDE_VALORACION = re.compile(
-    r"\b(?:culpab\w*|inocen\w*|responsable\w*|mint\w*|mient[ae]\w*|mentir\w*|"
-    r"credib\w*|deberia\w*|debe\w* hacer|que hago|que hacer|recomiend\w*|aconsej\w*|"
-    r"conviene\w*|estrategia\w*|va\w* a ganar|ganara\w*|perdera\w*|condena\w*|absolv\w*|"
-    r"quien tiene la razon|tiene razon)"
-)
 MINIMO_REINTENTO_SEG = 5
 MINIMO_PALABRAS_CITA = 3
 
@@ -68,6 +62,8 @@ fuente: úsala solo para entender a quién o a qué se refiere la pregunta ("ell
 nombre). Nunca la cites ni respondas con lo que dice: todo lo que respondas sale de los \
 fragmentos, con su cita."""
 FRASES = "con una a cuatro frases"
+MAS_CORTO = "con una sola frase corta, o dos si hace falta"
+MAS_CLARO = "con una a tres frases cortas y sencillas, como se lo explicarías a alguien en voz alta"
 
 ESQUEMA = {
     "type": "object",
@@ -138,20 +134,31 @@ def linea_de_turno(turno):
 
 
 def responder(pregunta, fragmentos, pedir_json, vence, area=None, orientacion=None,
-              frases=FRASES):
+              frases=FRASES, puede_ser_charla=False, nombres=()):
     """Devuelve {respuesta, citas}, ya comprobado contra los fragmentos.
 
     `pedir_json` es la función de servicios/modelo.py. `vence` es el instante de
     time.monotonic() en que hay que haber terminado. `area` es la de la ruta 10, si ya existe.
     `orientacion` es texto que ayuda a entender la pregunta (ficha del caso, conversación
     anterior); va marcado como dato que no se cita. `frases` cambia el largo pedido.
+
+    Con `puede_ser_charla` (logica/charla.puede_serlo), el modelo decide en esta misma llamada si
+    el mensaje es charla; entonces la salida lleva además tipo="charla". `nombres`: los de las
+    personas del caso, que una charla no puede decir.
     """
-    if not fragmentos:
+    if not fragmentos and not puede_ser_charla:
         return sin_informacion()
     juzga = bool(PIDE_VALORACION.search(simplificar(pregunta)))
     mensaje = armar_mensaje(pregunta, fragmentos, area, orientacion)
-    sistema = SISTEMA.replace(FRASES, frases)
-    salida = pedir_json(sistema, mensaje, ESQUEMA, vence - time.monotonic())
+    sistema, esquema = SISTEMA.replace(FRASES, frases), ESQUEMA
+    if puede_ser_charla:
+        sistema += charla.REGLA
+        esquema = {**ESQUEMA, "properties": {**charla.CAMPOS, **ESQUEMA["properties"]},
+                   "required": [*charla.CAMPOS, *ESQUEMA["required"]]}
+    salida = pedir_json(sistema, mensaje, esquema, vence - time.monotonic())
+    if puede_ser_charla and isinstance(salida, dict) and salida.get("intencion") == "charla":
+        return {"respuesta": charla.asegurar(salida.get("charla"), nombres), "citas": [],
+                "tipo": "charla"}
     try:
         return presentar(revisar(salida, fragmentos), salida, juzga)
     except RespuestaInvalida as e:
@@ -164,7 +171,7 @@ def responder(pregunta, fragmentos, pedir_json, vence, area=None, orientacion=No
     if queda >= MINIMO_REINTENTO_SEG:
         aviso = f"\n\nTu intento anterior se descartó: {motivo}. Cumple todas las reglas."
         try:
-            salida = pedir_json(sistema, mensaje + aviso, ESQUEMA, queda)
+            salida = pedir_json(sistema, mensaje + aviso, esquema, queda)
             respuesta = revisar(salida, fragmentos)
             if respuesta["citas"]:
                 return presentar(respuesta, salida, juzga)
@@ -281,6 +288,18 @@ def revisar(salida, fragmentos):
         "respuesta": respuesta,
         "citas": [{"numero": n, **c} for n, c in comprobadas.items()],
     }
+
+
+def citas_en_el_material(citas, turnos, paginas):
+    """Si todas las citas siguen estando, tal cual, en la transcripción y los documentos."""
+    dicho = "\n".join(t["texto"] for t in turnos)
+    return bool(citas) and all(
+        buscar_literal(c["texto"], dicho) if c["fuente"] == "video" else any(
+            p["documento"] == c["documento"] and p["pagina"] == c["pagina"]
+            and buscar_literal(c["texto"], p["texto"], "documento") for p in paginas
+        )
+        for c in citas
+    )
 
 
 def separar_frases(texto):

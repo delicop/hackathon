@@ -61,7 +61,7 @@ def test_chat_anota_sin_modelo_y_solo_por_orden_de_la_pregunta(ruta_lista, monke
     assert http == 200 and r["citas"] == [] and "falta el acta." in r["respuesta"]
     assert llamar("GET", ruta_lista + "/notas")[1]["notas"] == [r["nota_agregada"]]
     r = llamar("POST", ruta, {"pregunta": "Anota en el informe"})[1]
-    assert r == {"respuesta": notas.PIDE_TEXTO, "citas": [], "nota_agregada": None}
+    assert r == {"respuesta": notas.PIDE_TEXTO, "citas": [], "tipo": "charla", "nota_agregada": None}
 
     # En el historial no crea nada, y lo anotado tampoco llega al modelo como contexto.
     vistos = []

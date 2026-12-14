@@ -4,6 +4,7 @@ ella?") y reescribirla como una pregunta que se entiende sola, para buscar con e
 El historial lo manda el cliente: es un dato no confiable. Va recortado y entre marcas, nunca
 como instrucciones, y de él no sale ninguna cita.
 """
+import hashlib
 import re
 import secrets
 
@@ -43,6 +44,12 @@ def limpiar_historial(historial):
             respuesta = respuesta[:MAXIMO_RESPUESTA].rsplit(" ", 1)[0] + "..."
         limpio.append({"pregunta": " ".join(turno["pregunta"].split()), "respuesta": respuesta})
     return limpio
+
+
+def huella(respuesta):
+    """Reconoce una respuesta del chat aunque el cliente le quite las marcas [n]."""
+    texto = simplificar(re.sub(r"\s*\[\d+\]", "", respuesta))
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()[:32]
 
 
 def texto_del_historial(historial):
