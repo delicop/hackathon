@@ -295,6 +295,13 @@ Respuesta `200`: `{ "texto": "¿Hubo amenazas contra la familia?" }`. Viene vac�
 
 **Ruta 7 (chat): campo opcional `nota_agregada` en la respuesta.** Si la persona pide anotar algo ("anota en el informe que..."), el chat guarda la nota, lo confirma en `respuesta`, deja `citas` vacío y devuelve la nota con la forma de la ruta 14. En los demás casos viene en `null`.
 
+**Ruta 7 (chat): campo `tipo` en la respuesta.** Puede ser:
+
+- `material`: respuesta sobre el caso, con citas.
+- `sin_informacion`: se buscó en el material y no está. `citas` viene vacío.
+- `charla`: saludo, "¿me escuchas?", "gracias", "¿qué puedes hacer?" o un pedido de aclaración. `citas` viene vacío y la respuesta nunca afirma nada sobre el caso.
+- `nota`: se guardó una nota (ver `nota_agregada`).
+
 ### 14. Notas del abogado
 
 - `GET /audiencias/{id}/notas` responde `{ "notas": [ ... ] }`, de la más antigua a la más nueva.
