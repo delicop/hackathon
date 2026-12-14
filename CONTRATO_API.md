@@ -338,6 +338,14 @@ Respuesta `200`: `{ "url": "https://...enlace-firmado...", "nombre": "informe.do
 - Trae resumen, personas, hechos, diferencias, momentos y, en un apartado separado, las notas del abogado.
 - Al final lleva una ficha técnica: modelo de IA usado, fecha, duración del video, tiempo de proceso, tokens y costo estimado. Lo que no se midió dice "no medido".
 
+### 17. `POST /voz/escuchar/enlace` — transcripción en vivo
+
+Sin cuerpo. Respuesta `200`: `{ "url": "wss://...", "formato": "pcm", "frecuencia": 16000, "vence_en_seg": 60 }`
+
+- Es un enlace firmado de Amazon Transcribe Streaming (español). El navegador abre la conexión y manda el audio mientras la persona habla, así el texto está casi listo cuando termina.
+- Se pide uno por turno de voz. Cuenta para el límite diario de voz.
+- Si falla, el frontend usa la ruta 13, que sigue igual.
+
 ### Límites de uso
 
 Si se pasa el límite diario, las rutas que gastan (2, 7, 12 y 13) responden `429` con el formato de error común y código `LIMITE_DE_USO`.
