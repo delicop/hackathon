@@ -1,0 +1,40 @@
+{
+  "diferencias": [
+    {
+      "diferencia_id": "d_0001",
+      "hecho_id": "h_0007",
+      "inicio_seg": 898,
+      "hablante_id": "spk_1",
+      "resultado": "no_aparece",
+      "dicho_en_audiencia": "Desde enero de 1999 recibió llamadas con la grabación de un niño llorando.",
+      "dice_el_documento": "Menciona que las llamadas aumentaron en 1999, pero no habla de esa grabación.",
+      "documento": "seriec_352_esp.pdf",
+      "pagina": null,
+      "explicacion": "La grabación no se menciona en la sentencia."
+    },
+    {
+      "diferencia_id": "d_0002",
+      "hecho_id": "h_0009",
+      "inicio_seg": 1030,
+      "hablante_id": "spk_1",
+      "resultado": "difiere",
+      "dicho_en_audiencia": "Estuvo en la casa fiscal desde el 15 de abril de 1999.",
+      "dice_el_documento": "Ubica en un acta del 16 de abril de 1999 la orden de brindarle protección inmediata.",
+      "documento": "seriec_352_esp.pdf",
+      "pagina": 25,
+      "explicacion": "Las fechas de inicio de la protección no coinciden: hay un día de diferencia."
+    },
+    {
+      "diferencia_id": "d_0003",
+      "hecho_id": "h_0014",
+      "inicio_seg": 1692,
+      "hablante_id": "spk_1",
+      "resultado": "difiere",
+      "dicho_en_audiencia": "Se reunió con dos personas que tenían un alto cargo en la guerrilla.",
+      "dice_el_documento": "Dice que una persona que se identificaba como miembro de la guerrilla habló con ella.",
+      "documento": "seriec_352_esp.pdf",
+      "pagina": 19,
+      "explicacion": "El número de personas no coincide."
+    }
+  ]
+}

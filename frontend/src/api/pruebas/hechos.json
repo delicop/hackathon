@@ -1,0 +1,139 @@
+{
+  "hechos": [
+    {
+      "hecho_id": "h_0001",
+      "inicio_seg": 285,
+      "fin_seg": 297,
+      "hablante_id": "spk_1",
+      "tipo": "afirmacion",
+      "texto": "Judith Carvajal dice que Nelson denunciaba corrupción administrativa e injusticias sociales como periodista.",
+      "cita": "denunciaba la parte de la corrupción administrativa, las injusticias sociales"
+    },
+    {
+      "hecho_id": "h_0002",
+      "inicio_seg": 297,
+      "fin_seg": 312,
+      "hablante_id": "spk_1",
+      "tipo": "afirmacion",
+      "texto": "Sostiene que Nelson nunca daba una información sin documentos que la respaldaran.",
+      "cita": "nunca, nunca daba una información sin tener documentos con que demostrar eso"
+    },
+    {
+      "hecho_id": "h_0003",
+      "inicio_seg": 382,
+      "fin_seg": 396,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "El 16 de abril de 1998 Nelson dirigió en directo el noticiero de las siete de la mañana.",
+      "cita": "lo primero que recuerdo es el noticiero de las siete de la mañana que él hacía directo"
+    },
+    {
+      "hecho_id": "h_0004",
+      "inicio_seg": 447,
+      "fin_seg": 457,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "Nelson denunciaba también otras irregularidades, como la compra de la finca El Topacio.",
+      "cita": "había también el tema de la compra de la finca del topacio"
+    },
+    {
+      "hecho_id": "h_0005",
+      "inicio_seg": 522,
+      "fin_seg": 535,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "Nelson pasó por la casa hacia las 12:45 y salió de prisa para la escuela.",
+      "cita": "doce y cuarenta y cinco llega a la casa"
+    },
+    {
+      "hecho_id": "h_0006",
+      "inicio_seg": 839,
+      "fin_seg": 844,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "A comienzos de mayo de 1998 un muchacho la amenazó en la calle.",
+      "cita": "siga metiéndose a ver quiénes fueron y usted termina como su hermano"
+    },
+    {
+      "hecho_id": "h_0007",
+      "inicio_seg": 898,
+      "fin_seg": 903,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "Desde enero de 1999 recibió llamadas con la grabación de un niño llorando.",
+      "cita": "llegan y colocan la grabación de un niño llorando"
+    },
+    {
+      "hecho_id": "h_0008",
+      "inicio_seg": 941,
+      "fin_seg": 945,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "Dice que el 14 de abril de 1999 fueron a matarla a su casa.",
+      "cita": "fueron a matarme a la misma casa"
+    },
+    {
+      "hecho_id": "h_0009",
+      "inicio_seg": 1030,
+      "fin_seg": 1043,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "Estuvo en una casa fiscal del 15 de abril al 23 de octubre de 1999, cuando salió al exterior.",
+      "cita": "el 15 de abril de 1999 hasta el 23 de octubre de 1999 cuando me sacaron al exterior"
+    },
+    {
+      "hecho_id": "h_0010",
+      "inicio_seg": 1064,
+      "fin_seg": 1070,
+      "hablante_id": "spk_1",
+      "tipo": "afirmacion",
+      "texto": "Compara la medida de protección con tener la casa por cárcel.",
+      "cita": "es como tener una casa por cárcel"
+    },
+    {
+      "hecho_id": "h_0011",
+      "inicio_seg": 1260,
+      "fin_seg": 1267,
+      "hablante_id": "spk_1",
+      "tipo": "hecho",
+      "texto": "Nueve miembros de la familia viven en el exterior, contándola a ella.",
+      "cita": "Nueve. Conmigo nueve"
+    },
+    {
+      "hecho_id": "h_0012",
+      "inicio_seg": 1435,
+      "fin_seg": 1439,
+      "hablante_id": "spk_1",
+      "tipo": "afirmacion",
+      "texto": "Dice que en los medios de Pitalito quedó el temor de informar como lo hacía Nelson.",
+      "cita": "quedó el temor sembrado de hacerlo como lo hacía él"
+    },
+    {
+      "hecho_id": "h_0013",
+      "inicio_seg": 1569,
+      "fin_seg": 1576,
+      "hablante_id": "spk_1",
+      "tipo": "admision",
+      "texto": "Al preguntarle el Estado, reconoce que declaró en el proceso penal por el homicidio.",
+      "cita": "Sí, sí he declarado"
+    },
+    {
+      "hecho_id": "h_0014",
+      "inicio_seg": 1692,
+      "fin_seg": 1705,
+      "hablante_id": "spk_1",
+      "tipo": "admision",
+      "texto": "Reconoce que se reunió con dos personas con alto cargo en la guerrilla.",
+      "cita": "me reuní con dos personas que tenían sí a alto cargo en la guerrilla"
+    },
+    {
+      "hecho_id": "h_0015",
+      "inicio_seg": 1721,
+      "fin_seg": 1732,
+      "hablante_id": "spk_1",
+      "tipo": "afirmacion",
+      "texto": "Dice que esas personas le negaron que su organización hubiera matado a Nelson.",
+      "cita": "como organización nosotros no lo matamos"
+    }
+  ]
+}
