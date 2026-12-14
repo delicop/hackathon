@@ -85,7 +85,7 @@ h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
 #ficha-personas li { padding: 0.1rem 0; }
 #barra-voz { flex: none; display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0; }
 #btn-voz { padding: 0.4rem 0.8rem; font-size: 1em; cursor: pointer; border: 2px solid #1d2b3a; background: #fff; border-radius: 0.4rem; user-select: none; touch-action: none; }
-#btn-voz.grabando { background: #c00; color: #fff; border-color: #c00; }
+
 #voz-estado { font-weight: bold; }
 #voz-estado.error { color: #900; background: none; border: none; padding: 0; }
 #en-vivo { max-height: 9.5em; overflow-y: auto; flex: none; }
@@ -104,3 +104,9 @@ h1 { font-size: 1.1rem; margin: 0.2rem 0 0.5rem; }
 .ejemplo { font-size: 0.9em; cursor: pointer; text-align: left; }
 #barra-voz { flex-wrap: wrap; }
 #barra-voz label { font-size: 0.9em; }
+#btn-silenciar, #btn-terminar { padding: 0.4rem 0.6rem; cursor: pointer; }
+#voz-aviso { font-size: 0.85em; }
+#voz-aviso.error { color: #900; }
+#btn-voz[hidden], #btn-silenciar[hidden], #btn-terminar[hidden] { display: none; }
+#pendiente { flex: none; font-size: 0.85em; background: #fff3a0; padding: 0.2rem 0.4rem; margin-bottom: 0.2rem; }
+#pendiente[hidden] { display: none; }

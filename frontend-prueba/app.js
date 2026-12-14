@@ -11,45 +11,68 @@ const INTERVALO_ESTADO_MS = 5000;
 // ---------------------------------------------------------------
 class ErrorApi extends Error {}
 
-async function pedirJson(metodo, ruta, cuerpo) {
+// Error por cancelación voluntaria (interrupción, terminar): no se muestra.
+class ErrorAbortado extends ErrorApi {}
+
+// opc.ms: tiempo máximo; opc.senal: AbortSignal para cancelar desde fuera.
+async function pedirJson(metodo, ruta, cuerpo, opc = {}) {
   const opciones = { method: metodo };
   if (cuerpo !== undefined) {
     opciones.headers = { "Content-Type": "application/json" };
     opciones.body = JSON.stringify(cuerpo);
   }
-  let respuesta;
+  const control = new AbortController();
+  let vencio = false;
+  const reloj = opc.ms ? setTimeout(() => { vencio = true; control.abort(); }, opc.ms) : null;
+  const cancelar = () => control.abort();
+  if (opc.senal) {
+    if (opc.senal.aborted) cancelar(); else opc.senal.addEventListener("abort", cancelar, { once: true });
+  }
+  opciones.signal = control.signal;
   try {
-    respuesta = await fetch(URL_BASE_API + ruta, opciones);
-  } catch (e) {
-    throw new ErrorApi("Error de red al llamar " + metodo + " " + ruta + ": " + e.message);
-  }
-  let datos = null;
-  try { datos = await respuesta.json(); } catch (e) { /* sin JSON */ }
-  if (!respuesta.ok) {
-    if (respuesta.status === 429 && !(datos && datos.error)) {
-      throw new ErrorApi("Hay demasiadas solicitudes seguidas. Espere unos segundos e intente de nuevo.");
+    let respuesta;
+    try {
+      respuesta = await fetch(URL_BASE_API + ruta, opciones);
+    } catch (e) {
+      if (vencio) throw new ErrorApi("La solicitud tardó más de " + Math.round(opc.ms / 1000) + " s y se canceló. Intente de nuevo.");
+      if (control.signal.aborted) throw new ErrorAbortado("cancelada");
+      throw new ErrorApi("Error de red al llamar " + metodo + " " + ruta + ": " + e.message);
     }
-    if (respuesta.status === 429) throw new ErrorApi(datos.error.mensaje);
-    const msg = datos && datos.error ? datos.error.mensaje : "respuesta sin formato de error";
-    throw new ErrorApi("HTTP " + respuesta.status + " en " + metodo + " " + ruta + ": " + msg);
+    let datos = null;
+    try { datos = await respuesta.json(); } catch (e) {
+      if (vencio) throw new ErrorApi("La solicitud tardó más de " + Math.round(opc.ms / 1000) + " s y se canceló. Intente de nuevo.");
+      if (control.signal.aborted) throw new ErrorAbortado("cancelada");
+    }
+    if (!respuesta.ok) {
+      if (respuesta.status === 429 && !(datos && datos.error)) {
+        throw new ErrorApi("Hay demasiadas solicitudes seguidas. Espere unos segundos e intente de nuevo.");
+      }
+      if (respuesta.status === 429) throw new ErrorApi(datos.error.mensaje);
+      const msg = datos && datos.error ? datos.error.mensaje : "respuesta sin formato de error";
+      throw new ErrorApi("HTTP " + respuesta.status + " en " + metodo + " " + ruta + ": " + msg);
+    }
+    return datos;
+  } finally {
+    clearTimeout(reloj);
+    if (opc.senal) opc.senal.removeEventListener("abort", cancelar);
   }
-  return datos;
 }
 
 const listarAudiencias = () => pedirJson("GET", "/audiencias");
 const obtenerAudiencia = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id));
 const obtenerHechos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/hechos");
 const obtenerTurnos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/turnos");
-const preguntarAudiencia = (id, pregunta, historial) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta, historial });
+const MS_PREGUNTAR = 30000, MS_ESCUCHAR = 15000, MS_HABLAR = 10000;
+const preguntarAudiencia = (id, pregunta, historial, senal) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/preguntas", { pregunta, historial }, { ms: MS_PREGUNTAR, senal });
 const obtenerResumen = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/resumen");
-const pedirVoz = (texto) => pedirJson("POST", "/voz/hablar", { texto, voz: vozElegida() });
+const pedirVoz = (texto, senal) => pedirJson("POST", "/voz/hablar", { texto, voz: vozElegida() }, { ms: MS_HABLAR, senal });
 const listarNotas = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/notas");
 const crearNota = (id, cuerpo) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/notas", cuerpo);
 const borrarNota = (id, notaId) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/notas/" + encodeURIComponent(notaId) + "/borrar");
 const obtenerMomentos = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/momentos");
 const obtenerDiferencias = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/diferencias");
 const pedirInforme = (id, firma) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/informe", firma ? { preparado_por: firma } : {});
-const pedirTranscripcion = (audioBase64) => pedirJson("POST", "/voz/escuchar", { audio_base64: audioBase64, formato: "webm" });
+const pedirTranscripcion = (audioBase64, senal) => pedirJson("POST", "/voz/escuchar", { audio_base64: audioBase64, formato: "webm" }, { ms: MS_ESCUCHAR, senal });
 const obtenerEnfoque = (id) => pedirJson("GET", "/audiencias/" + encodeURIComponent(id) + "/enfoque");
 const crearAudiencia = (cuerpo) => pedirJson("POST", "/audiencias", cuerpo);
 const procesarAudiencia = (id) => pedirJson("POST", "/audiencias/" + encodeURIComponent(id) + "/procesar");
@@ -389,7 +412,7 @@ const MAX_HISTORIAL = 4; // cambia al cambiar de audiencia: descarta respuestas 
 function limpiarChat() {
   generacionChat++;
   historialChat = [];
-  detenerVoz();
+  terminarConversacion();
   limpiarHerramientas();
   $("ficha").hidden = true;
   $("ficha").open = false;
@@ -422,7 +445,7 @@ function describirCita(cita) {
 
 // Video: salta. Documento: muestra nombre, página y fragmento en la caja de fuente.
 function activarCita(cita, cajaFuente) {
-  if (cita.fuente === "video") { detenerVoz(); saltarA(cita.inicio_seg); return; }
+  if (cita.fuente === "video") { saltarA(cita.inicio_seg); return; }
   cajaFuente.replaceChildren(crearElemento("strong", "", describirCita(cita) + ": "), cita.texto);
   cajaFuente.hidden = false;
 }
@@ -468,7 +491,7 @@ function pintarRespuesta(datos) {
 }
 
 // Devuelve la respuesta (o null si falló o cambió la audiencia).
-async function enviarPregunta(pregunta, repetir) {
+async function enviarPregunta(pregunta, repetir, senal) {
   let respuestaFinal = null, notaGuardada = false;
   const id = idAbierto;
   const generacion = generacionChat;
@@ -476,14 +499,17 @@ async function enviarPregunta(pregunta, repetir) {
   $("btn-preguntar").disabled = true;
   $("chat-estado").textContent = "Buscando en la audiencia...";
   try {
-    const datos = await preguntarAudiencia(id, pregunta, historialChat.slice(-MAX_HISTORIAL));
+    const datos = await preguntarAudiencia(id, pregunta, historialChat.slice(-MAX_HISTORIAL), senal);
     if (generacion !== generacionChat) return null;
     historialChat.push({ pregunta, respuesta: datos.respuesta });
     pintarRespuesta(datos);
     respuestaFinal = datos;
     if (datos.nota_agregada) { notaGuardada = true; await cargarNotas(id); }
   } catch (e) {
-    if (generacion !== generacionChat) return null;
+    if (generacion !== generacionChat || e instanceof ErrorAbortado) {
+      if (generacion === generacionChat) { $("btn-preguntar").disabled = false; $("chat-estado").textContent = ""; }
+      return null;
+    }
     const reintentar = crearElemento("button", "", "Reintentar");
     reintentar.type = "button";
     const caja = agregarMensaje("error", e.message, " ", reintentar);
@@ -662,9 +688,8 @@ async function descargarInforme() {
 }
 
 // ---------------------------------------------------------------
-// Conversación por voz (mantener para hablar)
+// Conversación por voz: un clic, sin mantener nada presionado
 // ---------------------------------------------------------------
-const MAX_GRABACION_MS = 28000;
 const TEXTO_NO_ENTENDI = "No te escuché bien, ¿puedes repetir?";
 const TEXTO_SIN_INFO = "No hay información sobre eso en el material de esta audiencia.";
 const RELLENOS = [
@@ -672,24 +697,30 @@ const RELLENOS = [
   "Un momento, busco en la transcripción y en los documentos.",
   "Estoy comprobando las citas.",
 ];
-const audiosFijos = new Map(); // "voz|texto" -> Audio listo o Promise en curso
 const CLAVE_VOZ = "voz_elegida";
-function vozElegida() { return $("sel-voz").value; }
-let vozGen = 0;       // sube al cortar: las reproducciones viejas se descartan
-let audioActual = null;
+const MS_CALIBRACION = 700;       // ruido de fondo al empezar
+const MS_VOZ_PARA_ABRIR = 250;    // voz sostenida para abrir un turno
+const MS_VOZ_PARA_INTERRUMPIR = 350;
+const MS_SILENCIO_PARA_CERRAR = 1200;
+const MS_VOZ_MINIMA = 300;        // nunca se envía un clip con menos voz
+const MS_PREVIO_MAX = 2000;       // la grabación en espera se reinicia cada 2 s (conserva el inicio de la frase)
+const MS_MAX_TURNO = 28000;       // el servidor acepta 30 s
+const MS_SIN_VOZ_SILENCIAR = 120000;
+const MS_INICIO_AUDIO = 10000;    // un audio que no arranca en 10 s se abandona
+const MS_MAX_AUDIO = 120000;
+const UMBRAL_MINIMO = 0.015, UMBRAL_HABLANDO_MINIMO = 0.03;
+const audiosFijos = new Map(); // "voz|texto" -> Audio listo o Promise en curso (se generan solo al usarlos)
 let rellenoSiguiente = 0;
-let grabador = null, flujoMic = null, trozos = [], temporizadorMax = null;
-let quiereGrabar = false;
+let audioActual = null;
+let conv = null; // la conversación activa (solo puede haber una)
+let estadoDialogo = estadoInicial(); // pendiente y oferta (funciones puras en voz_logica.js)
+const audiosPorPendiente = new Map(); // id del pendiente -> audios ya pedidos de sus frases
+let contadorPreguntas = 0;
 
-function estadoVoz(texto, esError) {
-  const el = $("voz-estado");
-  el.textContent = texto;
-  el.classList.toggle("error", !!esError);
-}
-
+function vozElegida() { return $("sel-voz").value; }
 function crearAudio(base64) { return new Audio("data:audio/mpeg;base64," + base64); }
 
-// Los audios fijos se generan solo cuando se necesitan (hay un cupo diario de voz).
+// Hay un cupo diario de voz: los audios fijos se piden solo cuando se necesitan.
 // Devuelve el Audio si ya está listo (o null y lo empieza a generar); con esperar=true espera.
 function audioFijo(texto, esperar) {
   const clave = vozElegida() + "|" + texto;
@@ -704,41 +735,58 @@ function audioFijo(texto, esperar) {
   return esperar ? promesa : null;
 }
 
-function detenerVoz() {
-  vozGen++;
-  if (audioActual) { audioActual.pause(); audioActual = null; }
+// ---- pantalla ----
+function pintarEstadoVoz() {
+  const el = $("voz-estado");
+  let texto = "";
+  if (conv) {
+    if (conv.silenciada) texto = "Micrófono silenciado";
+    else if (conv.videoSonando) texto = "Video sonando: píselo en pausa para hablar";
+    else texto = { escuchando: "Escuchando…", voz: "Te escucho…", pensando: "Pensando…", hablando: "Hablando…" }[conv.fase];
+  }
+  el.textContent = texto;
+  $("btn-voz").hidden = !!conv;
+  $("btn-silenciar").hidden = !conv;
+  $("btn-terminar").hidden = !conv;
+  $("btn-silenciar").textContent = conv && conv.silenciada ? "Activar micrófono" : "Silenciar micrófono";
 }
 
-// Resuelve al terminar o al cortarse; nunca rechaza.
+function avisoVoz(texto, esError) {
+  const el = $("voz-aviso");
+  el.textContent = texto || "";
+  el.classList.toggle("error", !!esError);
+}
+
+function ponerFase(fase) {
+  if (!conv) return;
+  conv.fase = fase;
+  pintarEstadoVoz();
+}
+
+// ---- audio ----
+function hayAudioSonando() { return !!audioActual && !audioActual.paused && !audioActual.ended; }
+
+// Resuelve al terminar, al cortarse, al fallar o al vencer el tiempo; nunca rechaza ni se queda colgada.
 function reproducir(audio) {
   return new Promise((resolver) => {
     audioActual = audio;
     audio.currentTime = 0;
-    const fin = () => { audio.removeEventListener("ended", fin); audio.removeEventListener("pause", fin); audio.removeEventListener("error", fin); resolver(); };
-    audio.addEventListener("ended", fin);
-    audio.addEventListener("pause", fin);
-    audio.addEventListener("error", fin);
+    const relojes = [];
+    const eventos = ["ended", "pause", "error"];
+    const fin = () => {
+      relojes.forEach(clearTimeout);
+      eventos.forEach((ev) => audio.removeEventListener(ev, fin));
+      audio.removeEventListener("playing", arranco);
+      if (audioActual === audio && audio.paused) audioActual = null;
+      resolver();
+    };
+    const arranco = () => { clearTimeout(relojes[0]); };
+    eventos.forEach((ev) => audio.addEventListener(ev, fin));
+    audio.addEventListener("playing", arranco);
+    relojes.push(setTimeout(() => { audio.pause(); fin(); }, MS_INICIO_AUDIO)); // no arrancó
+    relojes.push(setTimeout(() => { audio.pause(); fin(); }, MS_MAX_AUDIO));
     audio.play().catch(fin);
   });
-}
-
-function partirFrases(texto) {
-  return texto.replace(/\[\d+\]/g, "").split(/(?<=[.!?:;])\s+/).map((f) => f.trim()).filter((f) => f.length > 1);
-}
-
-// Pide la voz de la frase i+1 mientras suena la i.
-async function hablarRespuesta(texto, gen) {
-  const frases = partirFrases(texto);
-  if (frases.length === 0) return;
-  let siguiente = pedirVoz(frases[0].slice(0, 1500));
-  for (let i = 0; i < frases.length && gen === vozGen; i++) {
-    let audio;
-    try { audio = crearAudio((await siguiente).audio_base64); } catch (e) { estadoVoz("No se pudo generar la voz: " + e.message, true); return; }
-    if (i + 1 < frases.length) { siguiente = pedirVoz(frases[i + 1].slice(0, 1500)); siguiente.catch(() => {}); }
-    if (gen !== vozGen) return;
-    estadoVoz("Hablando…");
-    await reproducir(audio);
-  }
 }
 
 function blobABase64(blob) {
@@ -750,90 +798,370 @@ function blobABase64(blob) {
   });
 }
 
-async function iniciarGrabacion() {
-  if (quiereGrabar || !idAbierto) return;
-  quiereGrabar = true;
-  detenerVoz(); // barge-in
+// ---- grabación continua en espera ----
+// Un webm necesita su cabecera, así que no se recortan trozos: la grabación en espera se
+// reinicia cada ~2 s mientras no haya voz, y al abrir un turno ya trae el inicio de la frase.
+function empezarGrabador() {
+  if (!conv || conv.silenciada || conv.videoSonando || conv.grabador) return;
+  const g = new MediaRecorder(conv.flujo, { mimeType: "audio/webm;codecs=opus" });
+  const trozos = [];
+  g.ondataavailable = (ev) => { if (ev.data.size) trozos.push(ev.data); };
+  g.onstop = () => { if (g.alParar) g.alParar(new Blob(trozos, { type: "audio/webm" })); };
+  g.start();
+  conv.grabador = g;
+  conv.inicioGrabacion = performance.now();
+}
+
+function detenerGrabador(alParar) {
+  if (!conv || !conv.grabador) return;
+  const g = conv.grabador;
+  conv.grabador = null;
+  g.alParar = alParar || null;
+  if (g.state === "recording") g.stop();
+}
+
+function reiniciarGrabador() { detenerGrabador(null); empezarGrabador(); }
+
+// ---- detección de voz ----
+function nivelRms() {
+  conv.analizador.getFloatTimeDomainData(conv.muestras);
+  let suma = 0;
+  for (const v of conv.muestras) suma += v * v;
+  return Math.sqrt(suma / conv.muestras.length);
+}
+
+function pasoDeteccion() {
+  if (!conv) return;
+  const ahora = performance.now();
+  const dt = Math.min(ahora - conv.ultimoPaso, 200);
+  conv.ultimoPaso = ahora;
+  if (conv.silenciada || conv.videoSonando) { conv.msVoz = 0; return; }
+  const nivel = nivelRms();
+  if (conv.calibrando) {
+    conv.niveles.push(nivel);
+    if (ahora - conv.inicio >= MS_CALIBRACION) {
+      conv.niveles.sort((x, y) => x - y);
+      const ruido = conv.niveles[Math.floor(conv.niveles.length * 0.9)] || 0;
+      conv.umbralBase = Math.max(UMBRAL_MINIMO, ruido * 3);
+      conv.calibrando = false;
+    }
+    return;
+  }
+  // Mientras suena la app se exige más volumen, para no oírse a sí misma.
+  const umbral = hayAudioSonando() ? Math.max(conv.umbralBase * 2.5, UMBRAL_HABLANDO_MINIMO) : conv.umbralBase;
+  const hayVoz = nivel > umbral;
+  if (hayVoz || conv.fase === "pensando" || conv.fase === "hablando") conv.ultimaActividad = ahora;
+
+  if (conv.fase === "voz") {
+    if (hayVoz) { conv.vozTotal += dt; conv.msSilencio = 0; } else conv.msSilencio += dt;
+    if (conv.msSilencio >= MS_SILENCIO_PARA_CERRAR || ahora - conv.inicioGrabacion >= MS_MAX_TURNO) cerrarTurno();
+    return;
+  }
+  conv.msVoz = hayVoz ? conv.msVoz + dt : 0;
+  const necesario = conv.fase === "escuchando" ? MS_VOZ_PARA_ABRIR : MS_VOZ_PARA_INTERRUMPIR;
+  if (conv.msVoz >= necesario) {
+    const cortoVoz = conv.fase !== "escuchando";
+    if (cortoVoz) cancelarTurnoEnCurso(); // interrupción: la app se calla
+    abrirTurno(cortoVoz);
+  } else if (conv.msVoz === 0 && ahora - conv.inicioGrabacion > MS_PREVIO_MAX) {
+    reiniciarGrabador();
+  }
+  if (conv.fase === "escuchando" && ahora - conv.ultimaActividad > MS_SIN_VOZ_SILENCIAR) {
+    silenciar();
+    avisoVoz("Micrófono silenciado por 2 minutos sin voz. Pulse «Activar micrófono» para seguir.", false);
+  }
+}
+
+function abrirTurno(cortoVoz) {
+  avisoVoz("");
+  conv.vozTotal = conv.msVoz;
+  conv.msSilencio = 0;
+  conv.turnoCortoVoz = cortoVoz;
+  ponerFase("voz");
+}
+
+function cerrarTurno() {
+  const enviarClip = conv.vozTotal >= MS_VOZ_MINIMA;
+  const miTurno = ++conv.turno;
+  const cortoVoz = conv.turnoCortoVoz;
+  conv.controlador = new AbortController();
+  const mio = conv;
+  if (enviarClip) ponerFase("pensando"); else ponerFase("escuchando");
+  conv.msVoz = 0;
+  detenerGrabador(enviarClip ? (blob) => {
+    if (conv === mio && conv.turno === miTurno) correrTurno(mio, miTurno, (vigente, senal) => procesarClip(blob, cortoVoz, vigente, senal));
+  } : null);
+  empezarGrabador();
+}
+
+// Corta lo que la app estuviera haciendo. Lo que decía o buscaba queda PENDIENTE (no se pierde).
+function cancelarTurnoEnCurso() {
+  if (!conv) return;
+  if (conv.habla) {
+    const h = conv.habla;
+    estadoDialogo = interrumpirHablando(estadoDialogo, { id: h.id, pregunta: h.pregunta, respuesta: h.respuesta, citas: h.citas, frases: h.frases, indice: h.indice });
+    conv.habla = null;
+  } else if (conv.pensandoCon) {
+    // La petición NO se aborta: termina en segundo plano y se guarda como pendiente.
+    estadoDialogo = interrumpirPensando(estadoDialogo, conv.pensandoCon.id, conv.pensandoCon.pregunta);
+  }
+  conv.turno++;
+  conv.controlador.abort(); // escuchar/hablar del turno; /preguntas usa otra señal
+  if (audioActual) { audioActual.pause(); audioActual = null; }
+  pintarPendiente();
+}
+
+// Ejecuta un turno; siempre vuelve a escuchar y nunca se queda en "Pensando…".
+async function correrTurno(mio, miTurno, tarea) {
+  const vigente = () => conv === mio && conv.turno === miTurno;
+  try {
+    await tarea(vigente, mio.controlador.signal);
+  } catch (e) {
+    if (vigente() && !(e instanceof ErrorAbortado)) avisoVoz(e.message, true);
+  } finally {
+    if (vigente()) { conv.ultimaActividad = performance.now(); conv.msVoz = 0; conv.habla = null; conv.pensandoCon = null; ponerFase("escuchando"); }
+  }
+}
+
+// Dice una frase fija (se pide una sola vez por voz y se reutiliza).
+async function decir(texto, vigente) {
+  const a = await audioFijo(texto, true).catch(() => null);
+  if (a && vigente()) { ponerFase("hablando"); await reproducir(a); }
+}
+
+// Dice las frases desde `desde`; devuelve true si las dijo todas. Si lo cortan, `habla.indice`
+// queda en la frase cortada. Reutiliza los audios ya pedidos (habla.audios).
+async function hablarFrases(habla, desde, vigente, senal) {
+  conv.habla = habla;
+  const pedir = (i) => {
+    if (i >= habla.frases.length) return null;
+    if (!habla.audios[i]) {
+      habla.audios[i] = pedirVoz(habla.frases[i].slice(0, 1500), senal).then((r) => crearAudio(r.audio_base64));
+      habla.audios[i].catch(() => { habla.audios[i] = null; });
+    }
+    return habla.audios[i];
+  };
+  for (let i = desde; i < habla.frases.length && vigente(); i++) {
+    habla.indice = i;
+    const audio = await pedir(i);
+    pedir(i + 1); // mientras suena esta, se pide la siguiente
+    if (!vigente()) return false;
+    ponerFase("hablando");
+    await reproducir(audio);
+    if (!vigente()) return false;
+  }
+  if (!vigente()) return false;
+  conv.habla = null;
+  return true;
+}
+
+function nuevaHabla(id, pregunta, respuesta, citas) {
+  const audios = audiosPorPendiente.get(id) || [];
+  audiosPorPendiente.set(id, audios);
+  return { id, pregunta, respuesta, citas, frases: partirFrases(respuesta), indice: 0, audios };
+}
+
+async function retomarPendiente(conIntro, vigente, senal) {
+  const p = estadoDialogo.pendiente;
+  if (!p || !p.frases) return;
+  if (conIntro) await decir(FRASE_RETOMAR, vigente);
+  if (!vigente()) return;
+  const habla = { ...p, audios: audiosPorPendiente.get(p.id) || [] };
+  audiosPorPendiente.set(p.id, habla.audios);
+  if (await hablarFrases(habla, p.indice, vigente, senal)) {
+    estadoDialogo = olvidar(estadoDialogo); // lo pendiente ya se dijo completo
+    pintarPendiente();
+  }
+}
+
+async function procesarClip(blob, cortoVoz, vigente, senal) {
+  const { texto } = await pedirTranscripcion(await blobABase64(blob), senal);
+  if (!vigente()) return;
+  const dicho = (texto || "").trim();
+  if (!dicho && !cortoVoz) {
+    if (!conv.avisoVacioDado) { // el aviso se da una vez seguida, no en cada ruido
+      conv.avisoVacioDado = true;
+      await decir(TEXTO_NO_ENTENDI, vigente);
+    }
+    return;
+  }
+  const decision = decidir(estadoDialogo, dicho, { cortoVoz });
+  estadoDialogo = decision.estado;
+  if (decision.accion !== "pregunta") {
+    if (dicho) avisoVoz("Entendí: «" + dicho + "»");
+    pintarPendiente();
+  }
+  switch (decision.accion) {
+    case "ignorar": return;
+    case "pausa": await decir(FRASE_PAUSA, vigente); return;
+    case "sin_pendiente": await decir(FRASE_SIN_PENDIENTE, vigente); return;
+    case "olvidar": await decir(FRASE_OLVIDAR, vigente); return;
+    case "aun_pensando": avisoVoz("Todavía estoy buscando la respuesta anterior."); return;
+    case "retomar_directo": await retomarPendiente(false, vigente, senal); return;
+    case "retomar_con_intro": await retomarPendiente(true, vigente, senal); return;
+  }
+  conv.avisoVacioDado = false;
+  await responderPregunta(dicho, vigente, senal);
+}
+
+async function responderPregunta(pregunta, vigente, senal) {
+  const mio = conv;
+  const id = ++contadorPreguntas;
+  const idAudiencia = idAbierto;
+  mio.pensandoCon = { id, pregunta };
+  const relleno = audioFijo(RELLENOS[rellenoSiguiente++ % RELLENOS.length], false);
+  if (relleno) reproducir(relleno);
+  const datos = await enviarPregunta(pregunta, false, mio.controlPreguntas.signal);
+  if (relleno) relleno.pause();
+  if (mio.pensandoCon && mio.pensandoCon.id === id) mio.pensandoCon = null;
+  if (!datos || conv !== mio || idAudiencia !== idAbierto) return;
+  if (!vigente()) { // la interrumpieron mientras pensaba: la respuesta queda pendiente, sin hablar encima
+    estadoDialogo = llegoRespuesta(estadoDialogo, id, datos.respuesta, datos.citas || []);
+    pintarPendiente();
+    return;
+  }
+  if (datos.respuesta.trim() === TEXTO_SIN_INFO) await decir(TEXTO_SIN_INFO, vigente);
+  else await hablarFrases(nuevaHabla(id, pregunta, datos.respuesta, datos.citas || []), 0, vigente, senal);
+  if (!vigente()) return;
+  const oferta = alTerminarRespuesta(estadoDialogo);
+  estadoDialogo = oferta.estado;
+  if (oferta.ofrecer) await decir(FRASE_OFERTA, vigente);
+}
+
+// ---- aviso de pendiente ----
+function pintarPendiente() {
+  const p = estadoDialogo.pendiente;
+  $("pendiente").hidden = !p;
+  if (p) $("pendiente-texto").textContent = "Respuesta pendiente: " + p.pregunta + (p.frases ? "" : " (todavía buscándola)");
+}
+
+function seguirPendiente() {
+  const p = estadoDialogo.pendiente;
+  if (!conv || conv.fase !== "escuchando" || !p || !p.frases) return;
+  const miTurno = ++conv.turno;
+  conv.controlador = new AbortController();
+  const mio = conv;
+  ponerFase("pensando");
+  correrTurno(mio, miTurno, (vigente, senal) => retomarPendiente(true, vigente, senal));
+}
+
+function descartarPendiente() {
+  estadoDialogo = olvidar(estadoDialogo);
+  pintarPendiente();
+}
+
+// ---- controles ----
+async function iniciarConversacion() {
+  if (conv || !idAbierto) return;
+  avisoVoz("");
+  let flujo, ctx;
   try {
     if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error("Este navegador no permite grabar audio.");
-    if (!flujoMic) flujoMic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    flujo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") await ctx.resume();
   } catch (e) {
-    quiereGrabar = false;
-    estadoVoz(e.name === "NotAllowedError" ? "Permiso de micrófono denegado." : e.name === "NotFoundError" ? "No se encontró un micrófono." : e.message, true);
+    if (flujo) flujo.getTracks().forEach((t) => t.stop());
+    avisoVoz(e.name === "NotAllowedError" ? "Permiso de micrófono denegado." : e.name === "NotFoundError" ? "No se encontró un micrófono." : e.message, true);
     return;
   }
-  audioFijo(RELLENOS[rellenoSiguiente % RELLENOS.length], false); // se genera mientras habla
-  if (!quiereGrabar) return; // soltó antes de que empezara
-  trozos = [];
-  grabador = new MediaRecorder(flujoMic, { mimeType: "audio/webm;codecs=opus" });
-  grabador.ondataavailable = (ev) => { if (ev.data.size) trozos.push(ev.data); };
-  const este = grabador;
-  grabador.onstop = () => procesarGrabacion(new Blob(trozos, { type: "audio/webm" }), este);
-  grabador.start();
-  $("btn-voz").classList.add("grabando");
-  estadoVoz("Escuchando…");
-  temporizadorMax = setTimeout(terminarGrabacion, MAX_GRABACION_MS);
+  if (conv) { flujo.getTracks().forEach((t) => t.stop()); ctx.close(); return; }
+  const analizador = ctx.createAnalyser();
+  analizador.fftSize = 1024;
+  ctx.createMediaStreamSource(flujo).connect(analizador);
+  const ahora = performance.now();
+  conv = {
+    flujo, ctx, analizador, muestras: new Float32Array(analizador.fftSize),
+    fase: "escuchando", silenciada: false, videoSonando: false,
+    calibrando: true, niveles: [], inicio: ahora, umbralBase: UMBRAL_MINIMO,
+    ultimoPaso: ahora, ultimaActividad: ahora, inicioGrabacion: ahora,
+    msVoz: 0, msSilencio: 0, vozTotal: 0, turno: 0, controlador: new AbortController(),
+    grabador: null, avisoVacioDado: false, controlPreguntas: new AbortController(),
+    habla: null, pensandoCon: null, turnoCortoVoz: false,
+  };
+  conv.reloj = setInterval(pasoDeteccion, 50);
+  $("video").pause(); // la voz de la audiencia no debe tomarse como pregunta
+  conv.videoSonando = !$("video").paused;
+  empezarGrabador();
+  pintarEstadoVoz();
 }
 
-function terminarGrabacion() {
-  quiereGrabar = false;
-  clearTimeout(temporizadorMax);
-  $("btn-voz").classList.remove("grabando");
-  if (grabador && grabador.state === "recording") grabador.stop();
+function silenciar() {
+  if (!conv || conv.silenciada) return;
+  conv.silenciada = true;
+  conv.flujo.getAudioTracks().forEach((t) => { t.enabled = false; });
+  detenerGrabador(null); // se descarta lo que hubiera grabado
+  conv.msVoz = 0;
+  if (conv.fase === "voz") conv.fase = "escuchando";
+  pintarEstadoVoz();
 }
 
-async function procesarGrabacion(blob) {
-  grabador = null;
-  const id = idAbierto, generacion = generacionChat;
-  let gen = 0;
-  try {
-    estadoVoz("Pensando…");
-    const { texto } = await pedirTranscripcion(await blobABase64(blob));
-    if (generacion !== generacionChat) return;
-    gen = ++vozGen;
-    const pregunta = (texto || "").trim();
-    if (!pregunta) {
-      estadoVoz("No se entendió nada. Intente de nuevo.");
-      const a = await audioFijo(TEXTO_NO_ENTENDI, true).catch(() => null);
-      if (a) { estadoVoz("Hablando…"); await reproducir(a); }
-      return;
-    }
-    // Relleno en paralelo a la pregunta
-    const relleno = audioFijo(RELLENOS[rellenoSiguiente++ % RELLENOS.length], false);
-    if (relleno) reproducir(relleno);
-    estadoVoz("Pensando…");
-    const datos = await enviarPregunta(pregunta, false);
-    if (relleno) relleno.pause();
-    if (!datos || gen !== vozGen || generacion !== generacionChat) return;
-    const fijo = datos.respuesta.trim() === TEXTO_SIN_INFO ? await audioFijo(TEXTO_SIN_INFO, true).catch(() => null) : null;
-    if (fijo) { estadoVoz("Hablando…"); await reproducir(fijo); }
-    else await hablarRespuesta(datos.respuesta, gen);
-  } catch (e) {
-    estadoVoz(e.message, true);
-    return;
-  }
-  if (gen === vozGen && !quiereGrabar && !$("voz-estado").classList.contains("error")) estadoVoz("");
+function activarMicrofono() {
+  if (!conv || !conv.silenciada) return;
+  conv.silenciada = false;
+  conv.flujo.getAudioTracks().forEach((t) => { t.enabled = true; });
+  conv.ultimaActividad = performance.now();
+  avisoVoz("");
+  empezarGrabador();
+  pintarEstadoVoz();
+}
+
+// Apaga todo: pistas (indicador del navegador), AudioContext, grabación, peticiones y voz.
+function terminarConversacion() {
+  if (audioActual) { audioActual.pause(); audioActual = null; }
+  if (!conv) return;
+  const c = conv;
+  conv = null;
+  clearInterval(c.reloj);
+  c.controlador.abort();
+  c.controlPreguntas.abort();
+  estadoDialogo = cambiarAudiencia(estadoDialogo);
+  audiosPorPendiente.clear();
+  pintarPendiente();
+  if (c.grabador) { c.grabador.alParar = null; if (c.grabador.state === "recording") c.grabador.stop(); }
+  c.flujo.getTracks().forEach((t) => t.stop());
+  c.ctx.close().catch(() => {});
+  pintarEstadoVoz();
+  avisoVoz("");
+}
+
+// El video sonando se confundiría con una pregunta: se deja de escuchar mientras suena.
+function alReproducirVideo() {
+  if (!conv) return;
+  cancelarTurnoEnCurso();
+  conv.videoSonando = true;
+  detenerGrabador(null);
+  conv.msVoz = 0;
+  if (conv.fase !== "escuchando") conv.fase = "escuchando";
+  pintarEstadoVoz();
+}
+
+function alPausarVideo() {
+  if (!conv || !conv.videoSonando) return;
+  conv.videoSonando = false;
+  conv.ultimaActividad = performance.now();
+  empezarGrabador();
+  pintarEstadoVoz();
 }
 
 function iniciarSelectorVoz() {
   try { const g = localStorage.getItem(CLAVE_VOZ); if (g && ["mia", "lupe", "andres"].includes(g)) $("sel-voz").value = g; } catch (e) { /* sin almacenamiento */ }
   $("sel-voz").addEventListener("change", () => {
-    detenerVoz();
+    cancelarTurnoEnCurso();
     try { localStorage.setItem(CLAVE_VOZ, $("sel-voz").value); } catch (e) { /* sin almacenamiento */ }
   });
 }
 
 function activarBotonVoz() {
-  const b = $("btn-voz");
-  b.addEventListener("pointerdown", (ev) => { ev.preventDefault(); iniciarGrabacion(); });
-  for (const tipo of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(tipo, terminarGrabacion);
-  const esCampo = (el) => el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-  document.addEventListener("keydown", (ev) => {
-    if (ev.code !== "Space" || ev.repeat || esCampo(ev.target) || $("chat-cuerpo").hidden) return;
-    ev.preventDefault();
-    iniciarGrabacion();
-  });
-  document.addEventListener("keyup", (ev) => { if (ev.code === "Space" && quiereGrabar) { ev.preventDefault(); terminarGrabacion(); } });
+  $("btn-voz").addEventListener("click", iniciarConversacion);
+  $("btn-silenciar").addEventListener("click", () => (conv && conv.silenciada ? activarMicrofono() : silenciar()));
+  $("btn-terminar").addEventListener("click", terminarConversacion);
+  $("btn-seguir").addEventListener("click", seguirPendiente);
+  $("btn-descartar").addEventListener("click", descartarPendiente);
+  $("video").addEventListener("play", alReproducirVideo);
+  $("video").addEventListener("pause", alPausarVideo);
+  $("video").addEventListener("ended", alPausarVideo);
+  window.addEventListener("pagehide", terminarConversacion);
 }
 
 // ---------------------------------------------------------------

@@ -101,9 +101,17 @@
           <div id="sugerencias"></div>
           <div id="chat-mensajes" class="desplazable"></div>
           <div id="barra-voz">
-            <button type="button" id="btn-voz" title="Mantenga presionado para hablar (o la barra espaciadora)">🎤 Mantener para hablar</button>
+            <button type="button" id="btn-voz">🎤 Iniciar conversación</button>
+            <button type="button" id="btn-silenciar" hidden>Silenciar micrófono</button>
+            <button type="button" id="btn-terminar" hidden>Terminar</button>
             <label>Voz <select id="sel-voz"><option value="mia">Mia</option><option value="lupe">Lupe</option><option value="andres">Andrés</option></select></label>
             <span id="voz-estado" aria-live="polite"></span>
+            <span id="voz-aviso" aria-live="polite"></span>
+          </div>
+          <div id="pendiente" hidden>
+            <span id="pendiente-texto"></span>
+            <button type="button" id="btn-seguir">Seguir</button>
+            <button type="button" id="btn-descartar">Descartar</button>
           </div>
           <p id="chat-estado"></p>
           <form id="form-chat">
@@ -116,6 +124,7 @@
     </div>
   </div>
 
+  <script src="voz_logica.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
