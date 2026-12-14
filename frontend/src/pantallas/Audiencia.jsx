@@ -22,6 +22,7 @@ import Resumen from '../componentes/Resumen.jsx'
 import Transcripcion from '../componentes/Transcripcion.jsx'
 import { coincide } from '../utilidades/busqueda.js'
 import { useAudiencia, useCarga } from '../utilidades/datos.js'
+import { usePantallaAmplia } from '../utilidades/pantalla.js'
 import { VENTANAS, reemplazarRuta, rutaAudiencia } from '../utilidades/ruta.js'
 import { AVISO_IA, ESTADOS, NOMBRE_APP, PASOS } from '../utilidades/textos.js'
 
@@ -99,9 +100,16 @@ function Proceso({ audiencia: { titulo, estado, mensaje_error } }) {
 }
 
 const SIN_FILTRO = { tipo: null, busqueda: '' }
+const SIEMPRE_VISIBLES = ['transcripcion', 'preguntar']
 
-// El video queda siempre a la vista; al lado va una sola ventana a la vez.
-function Lista({ audiencia, renovar, ventana }) {
+// En pantallas amplias se ven a la vez el video, la transcripción, el chat y una ventana al centro.
+// En las demás, el video y una sola ventana.
+function Lista({ audiencia, renovar, ventana: pedida }) {
+  const amplia = usePantallaAmplia()
+  const fijas = amplia ? SIEMPRE_VISIBLES : []
+  const pestanas = VENTANAS.filter((clave) => !fijas.includes(clave))
+  const ventana = fijas.includes(pedida) ? pestanas[0] : pedida
+  const seVe = (clave) => clave === ventana || fijas.includes(clave)
   const { audiencia_id: id, titulo, hablantes, documentos } = audiencia
   const reproductor = useRef(null)
   const arriba = useRef(null) // marca dónde termina la cabecera
@@ -158,7 +166,7 @@ function Lista({ audiencia, renovar, ventana }) {
           {...comunes}
           {...{ hechos, filtro, setFiltro, diferencias }}
           carga={cargaHechos}
-          visible={ventana === 'linea'}
+          visible={seVe('linea')}
           verDiferencia={(diferenciaId) => {
             setElegida(diferenciaId)
             abrirVentana('diferencias')
@@ -167,19 +175,29 @@ function Lista({ audiencia, renovar, ventana }) {
       ),
     },
     diferencias: {
-      nombre: 'Diferencias a revisar',
+      nombre: (
+        <>
+          Diferencias
+          <i> a revisar</i>
+        </>
+      ),
       total: diferencias.length,
       contenido: (
         <Diferencias
           {...comunes}
           elegida={elegida}
           carga={cargaDiferencias}
-          visible={ventana === 'diferencias'}
+          visible={seVe('diferencias')}
         />
       ),
     },
     momentos: {
-      nombre: 'Momentos a revisar',
+      nombre: (
+        <>
+          Momentos
+          <i> a revisar</i>
+        </>
+      ),
       total: cargaMomentos.datos?.momentos.length,
       contenido: (
         <Momentos {...comunes} carga={cargaMomentos} turnos={cargaTurnos.datos?.turnos ?? []} />
@@ -191,7 +209,7 @@ function Lista({ audiencia, renovar, ventana }) {
         <Chat
           {...comunes}
           carga={cargaEnfoque}
-          visible={ventana === 'preguntar'}
+          visible={seVe('preguntar')}
           alAnotar={cargaNotas.refrescar}
         />
       ),
@@ -199,7 +217,7 @@ function Lista({ audiencia, renovar, ventana }) {
     transcripcion: {
       nombre: 'Transcripción',
       contenido: (
-        <Transcripcion {...comunes} carga={cargaTurnos} visible={ventana === 'transcripcion'} />
+        <Transcripcion {...comunes} carga={cargaTurnos} visible={seVe('transcripcion')} />
       ),
     },
     notas: {
@@ -212,8 +230,8 @@ function Lista({ audiencia, renovar, ventana }) {
   function alTeclear(evento) {
     const paso = { ArrowRight: 1, ArrowLeft: -1 }[evento.key]
     if (!paso) return
-    const i = VENTANAS.indexOf(ventana) + paso + VENTANAS.length
-    const clave = VENTANAS[i % VENTANAS.length]
+    const i = pestanas.indexOf(ventana) + paso + pestanas.length
+    const clave = pestanas[i % pestanas.length]
     abrirVentana(clave)
     document.getElementById(`pestana-${clave}`).focus()
   }
@@ -229,27 +247,27 @@ function Lista({ audiencia, renovar, ventana }) {
         <Informe id={id} />
       </Cabecera>
       <i ref={arriba} />
-      <div className="ventanas" role="tablist" aria-label="Ventanas" onKeyDown={alTeclear}>
-        {VENTANAS.map((clave) => {
-          const { nombre, total } = ventanas[clave]
-          return (
-            <button
-              key={clave}
-              id={`pestana-${clave}`}
-              type="button"
-              role="tab"
-              aria-selected={clave === ventana}
-              aria-controls={`panel-${clave}`}
-              tabIndex={clave === ventana ? 0 : -1}
-              onClick={() => abrirVentana(clave)}
-            >
-              {nombre}
-              {total > 0 && <span>{total}</span>}
-            </button>
-          )
-        })}
-      </div>
       <main className="audiencia" data-ventana={ventana}>
+        <div className="ventanas" role="tablist" aria-label="Ventanas" onKeyDown={alTeclear}>
+          {pestanas.map((clave) => {
+            const { nombre, total } = ventanas[clave]
+            return (
+              <button
+                key={clave}
+                id={`pestana-${clave}`}
+                type="button"
+                role="tab"
+                aria-selected={clave === ventana}
+                aria-controls={`panel-${clave}`}
+                tabIndex={clave === ventana ? 0 : -1}
+                onClick={() => abrirVentana(clave)}
+              >
+                {nombre}
+                {total > 0 && <span>{total}</span>}
+              </button>
+            )
+          })}
+        </div>
         <div className="columna-video">
           <Reproductor
             ref={reproductor}
@@ -266,10 +284,12 @@ function Lista({ audiencia, renovar, ventana }) {
           <section
             key={clave}
             id={`panel-${clave}`}
-            role="tabpanel"
-            aria-labelledby={`pestana-${clave}`}
-            hidden={clave !== ventana}
+            className="panel"
+            role={fijas.includes(clave) ? 'region' : 'tabpanel'}
+            aria-labelledby={fijas.includes(clave) ? `titulo-${clave}` : `pestana-${clave}`}
+            hidden={!seVe(clave)}
           >
+            {fijas.includes(clave) && <h2 id={`titulo-${clave}`}>{ventanas[clave].nombre}</h2>}
             {ventanas[clave].contenido}
           </section>
         ))}

@@ -3,8 +3,8 @@ import { useSyncExternalStore } from 'react'
 
 // Las ventanas de una audiencia, en el orden en que se muestran.
 export const VENTANAS = [
-  'resumen',
   'linea',
+  'resumen',
   'diferencias',
   'momentos',
   'preguntar',
