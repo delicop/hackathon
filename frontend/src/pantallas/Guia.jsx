@@ -96,8 +96,8 @@ function Revisar() {
   return (
     <>
       <p>
-        El video queda siempre a la vista y al lado se abre una ventana a la vez. En pantallas muy
-        anchas también quedan fijos la transcripción y el chat. Todo lo que tiene un minuto se puede
+        El video queda siempre a la vista y al lado se abre una ventana a la vez. En el
+        computador también quedan fijos la transcripción y el chat. Todo lo que tiene un minuto se puede
         pulsar: lleva el video a ese momento.
       </p>
       <h2>La barra del video</h2>

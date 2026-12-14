@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
-// Desde este ancho (1600 px) caben tres columnas sin apretarse. Es el mismo valor que usa index.css.
-const AMPLIA = window.matchMedia('(min-width: 100rem)')
+// Desde este ancho (1200 px) caben tres columnas. Es el mismo valor que usa index.css.
+const AMPLIA = window.matchMedia('(min-width: 75rem)')
 
 const suscribir = (avisar) => {
   AMPLIA.addEventListener('change', avisar)

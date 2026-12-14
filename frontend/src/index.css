@@ -1882,7 +1882,7 @@ blockquote {
 
 /* --- Pantallas amplias: video y transcripción | una ventana | chat --- */
 
-@media (min-width: 100rem) {
+@media (min-width: 75rem) {
   .audiencia {
     grid-template-rows: calc(var(--pestanas) + 1px) auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
@@ -1952,7 +1952,7 @@ blockquote {
 
 /* Cuando las tres columnas caben justas, los nombres largos de las ventanas se ven cortos; se siguen leyendo completos
    con lector de pantalla. */
-@media (min-width: 100rem) and (max-width: 105rem) {
+@media (min-width: 75rem) and (max-width: 105rem) {
   .ventanas [role='tab'] i {
     position: absolute;
     width: 1px;
