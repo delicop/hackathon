@@ -3,23 +3,29 @@ import {
   obtenerDiferencias,
   obtenerEnfoque,
   obtenerHechos,
+  obtenerMomentos,
+  obtenerNotas,
+  obtenerResumen,
   obtenerTurnos,
 } from '../api/cliente.js'
-import Ayuda from '../componentes/Ayuda.jsx'
+import Cabecera from '../componentes/Cabecera.jsx'
 import Carga from '../componentes/Carga.jsx'
 import Chat from '../componentes/Chat.jsx'
 import Diferencias from '../componentes/Diferencias.jsx'
-import Etapas from '../componentes/Etapas.jsx'
 import Icono from '../componentes/Icono.jsx'
+import Informe from '../componentes/Informe.jsx'
 import LineaDeTiempo from '../componentes/LineaDeTiempo.jsx'
+import Momentos from '../componentes/Momentos.jsx'
+import Notas from '../componentes/Notas.jsx'
 import Reproductor from '../componentes/Reproductor.jsx'
+import Resumen from '../componentes/Resumen.jsx'
 import Transcripcion from '../componentes/Transcripcion.jsx'
 import { coincide } from '../utilidades/busqueda.js'
 import { useAudiencia, useCarga } from '../utilidades/datos.js'
-import { PESTANAS, reemplazarRuta, rutaAudiencia } from '../utilidades/ruta.js'
+import { VENTANAS, reemplazarRuta, rutaAudiencia } from '../utilidades/ruta.js'
 import { AVISO_IA, ESTADOS, NOMBRE_APP, PASOS } from '../utilidades/textos.js'
 
-export default function Audiencia({ id, pestana }) {
+export default function Audiencia({ id, ventana }) {
   const { audiencia, error, renovar } = useAudiencia(id)
   const titulo = audiencia?.titulo
 
@@ -28,101 +34,94 @@ export default function Audiencia({ id, pestana }) {
   }, [titulo])
 
   if (audiencia?.estado === 'lista') {
-    return <Lista audiencia={audiencia} renovar={renovar} pestana={pestana} />
+    return <Lista audiencia={audiencia} renovar={renovar} ventana={ventana} />
   }
   return (
-    <main className="proceso">
-      <Volver />
-      {audiencia ? <Proceso audiencia={audiencia} /> : <Carga error={error} />}
-      {audiencia && error && (
-        <p className="aviso-error" role="alert">
-          {error.message} Se volverá a intentar en unos segundos.
-        </p>
-      )}
-      {(error || audiencia?.estado === 'error') && (
-        <div className="botones">
-          <a className="boton" href="#/audiencias">
-            Ver las audiencias
-          </a>
-          <a className="boton boton-principal" href="#/subir">
-            <Icono nombre="subir" /> Subir otra vez
-          </a>
-        </div>
-      )}
-    </main>
+    <>
+      <Cabecera compacta>
+        <Volver />
+      </Cabecera>
+      <main className="pagina pagina-angosta">
+        {audiencia ? <Proceso audiencia={audiencia} /> : <Carga error={error} />}
+        {audiencia && error && (
+          <p className="aviso-error" role="alert">
+            {error.message} Se volverá a intentar en unos segundos.
+          </p>
+        )}
+      </main>
+    </>
   )
 }
 
 function Volver() {
   return (
     <a className="volver" href="#/audiencias">
-      <Icono nombre="volver" /> Audiencias
+      <Icono nombre="volver" /> <span>Audiencias</span>
     </a>
   )
 }
 
 function Proceso({ audiencia: { titulo, estado, mensaje_error } }) {
+  if (PASOS.includes(estado)) {
+    return (
+      <>
+        <h1>{titulo}</h1>
+        <p role="status">
+          Tarda varios minutos. Puede cerrar esta página: la audiencia queda en la lista.
+        </p>
+        <ol className="pasos">
+          {PASOS.map((p, i) => (
+            <li
+              key={p}
+              className={i < PASOS.indexOf(estado) ? 'terminado' : undefined}
+              aria-current={p === estado ? 'step' : undefined}
+            >
+              {ESTADOS[p]}
+            </li>
+          ))}
+        </ol>
+      </>
+    )
+  }
   return (
     <>
       <h1>{titulo}</h1>
-      {estado === 'error' && (
-        <div className="hoja aviso-error" role="alert">
-          <strong>{ESTADOS.error}</strong>
-          {mensaje_error && <p>{mensaje_error}</p>}
-        </div>
-      )}
-      {estado === 'creada' && (
-        <p>
-          Los archivos de esta audiencia no terminaron de subir. Si cerró la página durante la
-          subida, <a href="#/subir">súbala de nuevo</a>.
-        </p>
-      )}
-      {PASOS.includes(estado) && (
-        <>
-          <Etapas actual={2} />
-          <div className="hoja">
-            <ol className="pasos">
-              {PASOS.map((p, i) => (
-                <li
-                  key={p}
-                  className={i < PASOS.indexOf(estado) ? 'terminado' : undefined}
-                  aria-current={p === estado ? 'step' : undefined}
-                >
-                  {ESTADOS[p]}
-                </li>
-              ))}
-            </ol>
-            <p role="status">
-              Puede tardar varios minutos. Esta página se actualiza sola, y la audiencia también
-              queda en la lista de inicio.
-            </p>
-          </div>
-        </>
-      )}
+      <p className="aviso-error" role="alert">
+        {estado === 'creada'
+          ? 'Los archivos de esta audiencia no terminaron de subir.'
+          : (mensaje_error ?? ESTADOS.error)}
+      </p>
+      <a className="boton boton-principal" href="#/subir">
+        <Icono nombre="subir" /> Subir otra vez
+      </a>
     </>
   )
 }
 
 const SIN_FILTRO = { tipo: null, busqueda: '' }
 
-function Lista({ audiencia, renovar, pestana }) {
-  const { audiencia_id: id, titulo, hablantes, documentos, totales } = audiencia
+// El video queda siempre a la vista; al lado va una sola ventana a la vez.
+function Lista({ audiencia, renovar, ventana }) {
+  const { audiencia_id: id, titulo, hablantes, documentos } = audiencia
   const reproductor = useRef(null)
-  const analisis = useRef(null)
+  const arriba = useRef(null) // marca dónde termina la cabecera
   const [segundo, setSegundo] = useState(0)
   const [filtro, setFiltro] = useState(SIN_FILTRO)
   const [elegida, setElegida] = useState(null)
   const cargaHechos = useCarga(obtenerHechos, id)
   const cargaDiferencias = useCarga(obtenerDiferencias, id)
+  const cargaMomentos = useCarga(obtenerMomentos, id)
   const cargaTurnos = useCarga(obtenerTurnos, id)
   const cargaEnfoque = useCarga(obtenerEnfoque, id)
-  const area = cargaEnfoque.datos?.area_nombre
+  const cargaResumen = useCarga(obtenerResumen, id)
+  const cargaNotas = useCarga(obtenerNotas, id)
 
-  // En el celular se puede cambiar de pestaña desde la mitad de una lista: la nueva se ve desde el
-  // comienzo, y después cada una busca lo que esté sonando.
+  // En el celular la página se desplaza: cada ventana se abre desde su comienzo, y la fila de
+  // nombres se corre hasta el de la ventana abierta.
   useLayoutEffect(() => {
-    if (analisis.current.getBoundingClientRect().top < 0) analisis.current.scrollIntoView()
-  }, [pestana])
+    window.scrollTo(0, Math.min(window.scrollY, arriba.current.offsetTop))
+    document.getElementById(`pestana-${ventana}`).scrollIntoView({ block: 'nearest' })
+  }, [ventana])
 
   const diferencias = cargaDiferencias.datos?.diferencias ?? []
   // Los mismos hechos se ven en la lista y en la regla, y los recorren los botones del video.
@@ -130,143 +129,151 @@ function Lista({ audiencia, renovar, pestana }) {
     (h) => (!filtro.tipo || h.tipo === filtro.tipo) && coincide(filtro.busqueda, h.texto, h.cita),
   )
 
-  const irA = (segundos) => reproductor.current.irA(segundos)
-  const abrirPestana = (clave) => reemplazarRuta(rutaAudiencia(id, clave))
-  const comunes = { id, titulo, hablantes, desfase: audiencia.desfase_seg ?? 0, segundo, irA }
+  const abrirVentana = (clave) => reemplazarRuta(rutaAudiencia(id, clave))
+  const comunes = {
+    id,
+    titulo,
+    hablantes,
+    desfase: audiencia.desfase_seg ?? 0,
+    segundo,
+    irA: (segundos) => reproductor.current.irA(segundos),
+  }
 
-  const pestanas = {
+  const ventanas = {
+    resumen: {
+      nombre: 'Resumen',
+      contenido: (
+        <Resumen
+          {...comunes}
+          carga={cargaResumen}
+          area={cargaEnfoque.datos?.area_nombre}
+          documentos={documentos}
+        />
+      ),
+    },
     linea: {
       nombre: 'Línea de tiempo',
-      icono: 'linea',
-      total: totales?.hechos,
       contenido: (
         <LineaDeTiempo
           {...comunes}
           {...{ hechos, filtro, setFiltro, diferencias }}
           carga={cargaHechos}
-          visible={pestana === 'linea'}
+          visible={ventana === 'linea'}
           verDiferencia={(diferenciaId) => {
             setElegida(diferenciaId)
-            abrirPestana('diferencias')
+            abrirVentana('diferencias')
           }}
         />
       ),
     },
     diferencias: {
-      nombre: (
-        <span>
-          Diferencias<span className="solo-ancho"> a revisar</span>
-        </span>
-      ),
-      icono: 'rombo',
-      total: totales?.diferencias,
+      nombre: 'Diferencias a revisar',
+      total: diferencias.length,
       contenido: (
         <Diferencias
           {...comunes}
-          {...{ elegida, setElegida }}
+          elegida={elegida}
           carga={cargaDiferencias}
-          visible={pestana === 'diferencias'}
-          verHecho={(segundos) => {
-            setFiltro(SIN_FILTRO)
-            abrirPestana('linea')
-            irA(segundos)
-          }}
+          visible={ventana === 'diferencias'}
         />
       ),
     },
-    preguntar: { nombre: 'Preguntar', icono: 'chat', contenido: <Chat {...comunes} carga={cargaEnfoque} /> },
-    transcripcion: {
-      nombre: 'Transcripción',
-      icono: 'texto',
+    momentos: {
+      nombre: 'Momentos a revisar',
+      total: cargaMomentos.datos?.momentos.length,
       contenido: (
-        <Transcripcion
+        <Momentos {...comunes} carga={cargaMomentos} turnos={cargaTurnos.datos?.turnos ?? []} />
+      ),
+    },
+    preguntar: {
+      nombre: 'Preguntar',
+      contenido: (
+        <Chat
           {...comunes}
-          carga={cargaTurnos}
-          visible={pestana === 'transcripcion'}
-          buscable
+          carga={cargaEnfoque}
+          visible={ventana === 'preguntar'}
+          alAnotar={cargaNotas.refrescar}
         />
       ),
+    },
+    transcripcion: {
+      nombre: 'Transcripción',
+      contenido: (
+        <Transcripcion {...comunes} carga={cargaTurnos} visible={ventana === 'transcripcion'} />
+      ),
+    },
+    notas: {
+      nombre: 'Notas',
+      total: cargaNotas.datos?.notas.length,
+      contenido: <Notas {...comunes} carga={cargaNotas} />,
     },
   }
 
   function alTeclear(evento) {
     const paso = { ArrowRight: 1, ArrowLeft: -1 }[evento.key]
     if (!paso) return
-    const i = PESTANAS.indexOf(pestana) + paso + PESTANAS.length
-    const clave = PESTANAS[i % PESTANAS.length]
-    abrirPestana(clave)
+    const i = VENTANAS.indexOf(ventana) + paso + VENTANAS.length
+    const clave = VENTANAS[i % VENTANAS.length]
+    abrirVentana(clave)
     document.getElementById(`pestana-${clave}`).focus()
   }
 
   return (
-    <main className="audiencia">
-      <div className="columna-video">
-        <header>
-          <div>
-            <Volver />
-            {area && <span className="area">{area}</span>}
-            <Ayuda />
-          </div>
-          <h1 title={titulo}>{titulo}</h1>
-          {documentos?.length > 0 && (
-            <ul aria-label="Documentos del caso">
-              {documentos.map((d) => (
-                <li key={d.nombre}>
-                  <Icono nombre="documento" /> {d.nombre}
-                </li>
-              ))}
-            </ul>
-          )}
-        </header>
-        <Reproductor
-          ref={reproductor}
-          url={audiencia.video_url}
-          duracion={audiencia.duracion_seg}
-          {...{ hechos, diferencias, segundo }}
-          alAvanzar={(s) => setSegundo(Math.floor(s))}
-          alVencer={renovar}
-        />
-        <section className="en-vivo" aria-label="Lo que se está diciendo">
-          <Transcripcion {...comunes} carga={cargaTurnos} />
-        </section>
+    <>
+      <Cabecera compacta>
+        <Volver />
+        <h1 title={titulo}>{titulo}</h1>
+        <a className="enlace" href="#/guia/revisar" target="_blank">
+          <Icono nombre="ayuda" /> <span>Ayuda</span>
+        </a>
+        <Informe id={id} />
+      </Cabecera>
+      <i ref={arriba} />
+      <div className="ventanas" role="tablist" aria-label="Ventanas" onKeyDown={alTeclear}>
+        {VENTANAS.map((clave) => {
+          const { nombre, total } = ventanas[clave]
+          return (
+            <button
+              key={clave}
+              id={`pestana-${clave}`}
+              type="button"
+              role="tab"
+              aria-selected={clave === ventana}
+              aria-controls={`panel-${clave}`}
+              tabIndex={clave === ventana ? 0 : -1}
+              onClick={() => abrirVentana(clave)}
+            >
+              {nombre}
+              {total > 0 && <span>{total}</span>}
+            </button>
+          )
+        })}
       </div>
-
-      <div className="columna-analisis" ref={analisis}>
-        <div role="tablist" aria-label="Análisis de la audiencia" onKeyDown={alTeclear}>
-          {PESTANAS.map((clave) => {
-            const { nombre, icono, total } = pestanas[clave]
-            return (
-              <button
-                key={clave}
-                id={`pestana-${clave}`}
-                type="button"
-                role="tab"
-                aria-selected={clave === pestana}
-                aria-controls={`panel-${clave}`}
-                tabIndex={clave === pestana ? 0 : -1}
-                onClick={() => abrirPestana(clave)}
-              >
-                <Icono nombre={icono} />
-                {nombre}
-                {total > 0 && <span className="total">{total}</span>}
-              </button>
-            )
-          })}
+      <main className="audiencia" data-ventana={ventana}>
+        <div className="columna-video">
+          <Reproductor
+            ref={reproductor}
+            url={audiencia.video_url}
+            duracion={audiencia.duracion_seg}
+            {...{ hechos, diferencias, segundo }}
+            alAvanzar={(s) => setSegundo(Math.floor(s))}
+            alVencer={renovar}
+          />
+          <p className="aviso-ia">{AVISO_IA}</p>
         </div>
         {/* Todas quedan montadas para no perder el chat ni la búsqueda al cambiar. */}
-        {PESTANAS.map((clave) => (
-          <div
+        {VENTANAS.map((clave) => (
+          <section
             key={clave}
             id={`panel-${clave}`}
             role="tabpanel"
             aria-labelledby={`pestana-${clave}`}
-            hidden={clave !== pestana}
+            hidden={clave !== ventana}
           >
-            {pestanas[clave].contenido}
-          </div>
+            {ventanas[clave].contenido}
+          </section>
         ))}
-        <p className="aviso-ia">{AVISO_IA}</p>
-      </div>
-    </main>
+      </main>
+    </>
   )
 }

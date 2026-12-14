@@ -123,9 +123,7 @@ export default function Reproductor(props) {
         )}
       </div>
 
-      {duracion > 0 && (
-        <Regla {...{ duracion, hechos, diferencias, segundo, mover, irA }} />
-      )}
+      {duracion > 0 && <Regla {...{ duracion, hechos, diferencias, segundo, mover, irA }} />}
 
       <div className="controles" role="group" aria-label="Controles del video">
         <Control

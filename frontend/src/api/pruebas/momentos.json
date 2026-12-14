@@ -1,0 +1,22 @@
+{
+  "momentos": [
+    {
+      "momento_id": "m_0001",
+      "tipo": "pidio_repetir",
+      "inicio_seg": 1603,
+      "hablante_id": "spk_1",
+      "pregunta": "en el transcurso de la investigación usted ha considerado",
+      "respuesta": "¿A quiénes, perdón?",
+      "descripcion": "Se le preguntó por los posibles autores materiales y pidió que le repitieran."
+    },
+    {
+      "momento_id": "m_0002",
+      "tipo": "sin_respuesta_directa",
+      "inicio_seg": 1636,
+      "hablante_id": "spk_1",
+      "pregunta": "su percepción sobre los posibles responsables materiales ha variado",
+      "respuesta": "Yo he dicho ya lo que he dicho, he declarado lo que he declarado",
+      "descripcion": "Se le preguntó si su percepción sobre los responsables había cambiado y remitió a lo ya declarado."
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { crearAudiencia, procesar, subirArchivo } from '../api/cliente.js'
-import Etapas from '../componentes/Etapas.jsx'
 import Icono from '../componentes/Icono.jsx'
 import { rutaAudiencia } from '../utilidades/ruta.js'
 import { aSegundos } from '../utilidades/tiempo.js'
@@ -80,102 +79,79 @@ export default function Subir() {
   }
 
   return (
-    <main className="subir">
-      <a className="volver" href="#/audiencias">
-        <Icono nombre="volver" /> Audiencias
-      </a>
+    <main className="pagina pagina-angosta">
       <h1>Subir audiencia</h1>
-      <Etapas actual={subiendo ? 1 : 0} />
-
-      <div className="subir-cuerpo">
-        {/* El formulario se oculta, no se quita, para no perder lo elegido si la subida falla. */}
-        <form className="hoja" onSubmit={alEnviar} noValidate hidden={subiendo}>
-          <Campo
-            name="titulo"
-            type="text"
-            placeholder="Caso, audiencia y quién declara"
-            etiqueta="Título"
-            error={errores.titulo}
-          />
-          <CampoArchivo
-            name="video"
-            icono="video"
-            accept=".mp4,.webm"
-            etiqueta="Video de la audiencia"
-            error={errores.video}
-          />
-          <CampoArchivo
-            name="documentos"
-            icono="documento"
-            accept="application/pdf,.pdf"
-            multiple
-            etiqueta="Documentos del caso (PDF)"
-            ayuda="Puede elegir varios. Sin documentos no hay con qué comparar lo dicho."
-          />
+      {/* El formulario se oculta, no se quita, para no perder lo elegido si la subida falla. */}
+      <form className="subir" onSubmit={alEnviar} noValidate hidden={subiendo}>
+        <Campo
+          name="titulo"
+          type="text"
+          placeholder="Caso, audiencia y quién declara"
+          etiqueta="Título"
+          error={errores.titulo}
+        />
+        <CampoArchivo
+          name="video"
+          icono="video"
+          accept=".mp4,.webm"
+          etiqueta="Video de la audiencia"
+          ayuda="MP4 o WebM, de menos de 2 GB."
+          error={errores.video}
+        />
+        <CampoArchivo
+          name="documentos"
+          icono="documento"
+          accept="application/pdf,.pdf"
+          multiple
+          etiqueta="Documentos del caso (opcional)"
+          ayuda="PDF con texto que se pueda seleccionar, para comparar lo dicho."
+        />
+        <details open={Boolean(errores.recorte) || undefined}>
+          <summary>El video es un recorte de una grabación más larga</summary>
           <Campo
             name="recorte"
             type="text"
             placeholder="00:15:26"
-            etiqueta="Inicio del recorte (opcional)"
-            ayuda="Solo si el video es un recorte: el minuto del video original en que empieza."
+            etiqueta="Minuto de la grabación original en que empieza"
             error={errores.recorte}
           />
-          {errores.envio && (
-            <p className="aviso-error" role="alert">
-              {errores.envio} Puede volver a intentarlo.
-            </p>
-          )}
-          <div className="botones">
-            <button type="submit" className="boton boton-principal boton-grande">
-              Analizar <Icono nombre="enviar" />
-            </button>
-            <a className="boton boton-grande" href="#/audiencias">
-              Cancelar
-            </a>
-          </div>
-        </form>
-
-        {subiendo && (
-          <section className="hoja subidas" aria-label="Progreso de la subida">
-            <p>Subiendo los archivos. No cierre esta página hasta que termine.</p>
-            <ul>
-              {subidas.map((s, i) => (
-                <li key={i}>
-                  <label htmlFor={`subida-${i}`}>{s.nombre}</label>
-                  <span>{Math.round(s.progreso * 100)} %</span>
-                  <progress id={`subida-${i}`} value={s.progreso} />
-                </li>
-              ))}
-            </ul>
-            <button type="button" className="boton" onClick={cancelarSubida}>
-              Cancelar la subida
-            </button>
-          </section>
-        )}
-
-        <aside aria-label="Antes de subir">
-          <h2>Antes de subir</h2>
-          <ul>
-            <li>
-              <Icono nombre="video" /> El video debe ser MP4 o WebM, pesar menos de 2 GB y oírse con
-              claridad.
-            </li>
-            <li>
-              <Icono nombre="documento" /> Los PDF deben tener texto que se pueda seleccionar, no
-              ser fotos.
-            </li>
-            <li>
-              <Icono nombre="espera" /> El análisis tarda varios minutos. No hace falta esperar
-              aquí: la audiencia queda en la lista.
-            </li>
-          </ul>
-          <p className="nota">
-            <strong>Use solo material público.</strong> Esta versión de demostración no tiene usuarios
-            ni contraseñas.
+        </details>
+        <p className="nota">
+          <strong>Use solo material público.</strong> Esta versión de demostración no tiene usuarios
+          ni contraseñas.
+        </p>
+        {errores.envio && (
+          <p className="aviso-error" role="alert">
+            {errores.envio} Puede volver a intentarlo.
           </p>
-          <a href="#/guia/antes">Ver los requisitos en la guía</a>
-        </aside>
-      </div>
+        )}
+        <div className="botones">
+          <button type="submit" className="boton boton-principal boton-grande">
+            Analizar
+          </button>
+          <a className="boton boton-grande" href="#/audiencias">
+            Cancelar
+          </a>
+        </div>
+      </form>
+
+      {subiendo && (
+        <section className="subidas" aria-label="Progreso de la subida">
+          <p>No cierre esta página hasta que termine la subida.</p>
+          <ul>
+            {subidas.map((s, i) => (
+              <li key={i}>
+                <label htmlFor={`subida-${i}`}>{s.nombre}</label>
+                <span>{Math.round(s.progreso * 100)} %</span>
+                <progress id={`subida-${i}`} value={s.progreso} />
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="boton" onClick={cancelarSubida}>
+            Cancelar la subida
+          </button>
+        </section>
+      )}
     </main>
   )
 }
@@ -219,12 +195,7 @@ function CampoArchivo({ icono, ...campo }) {
   }
 
   return (
-    <Campo
-      {...campo}
-      ref={entrada}
-      type="file"
-      onChange={(e) => setArchivos([...e.target.files])}
-    >
+    <Campo {...campo} ref={entrada} type="file" onChange={(e) => setArchivos([...e.target.files])}>
       <Icono nombre={archivos.length > 0 ? icono : 'subir'} />
       {archivos.length === 0 ? (
         <span>

@@ -9,7 +9,8 @@ const URL_BASE = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '')
 // La ruta más lenta es el chat, que responde en menos de 25 segundos.
 const ESPERA_MAXIMA_MS = 30_000
 
-async function pedir(metodo, ruta, cuerpo) {
+// `senal` (AbortSignal) cancela la petición: quien la cancela recibe el código CANCELADA.
+async function pedir(metodo, ruta, cuerpo, { ms = ESPERA_MAXIMA_MS, senal } = {}) {
   if (!URL_BASE) {
     throw new ErrorApi('SIN_CONFIGURAR', 'Falta configurar la dirección de la API (VITE_API_URL).')
   }
@@ -19,9 +20,10 @@ async function pedir(metodo, ruta, cuerpo) {
       method: metodo,
       headers: cuerpo && { 'Content-Type': 'application/json' },
       body: cuerpo && JSON.stringify(cuerpo),
-      signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+      signal: AbortSignal.any([AbortSignal.timeout(ms), ...(senal ? [senal] : [])]),
     })
   } catch (e) {
+    if (senal?.aborted) throw new ErrorApi('CANCELADA', 'Se canceló la solicitud.')
     throw new ErrorApi(
       'SIN_CONEXION',
       e.name === 'TimeoutError'
@@ -30,6 +32,10 @@ async function pedir(metodo, ruta, cuerpo) {
     )
   }
   const datos = await respuesta.json().catch(() => null)
+  // El límite diario trae su mensaje; el de solicitudes por segundo llega sin él.
+  if (respuesta.status === 429 && !datos?.error) {
+    throw new ErrorApi('LIMITE_DE_USO', 'Hay muchas solicitudes seguidas. Espere unos segundos.')
+  }
   if (!respuesta.ok || !datos) {
     throw new ErrorApi(
       datos?.error?.codigo ?? 'ERROR_INTERNO',
@@ -39,18 +45,51 @@ async function pedir(metodo, ruta, cuerpo) {
   return datos
 }
 
+// Las lecturas se repiten una vez si el fallo parece pasajero. Lo que escribe o cuesta, nunca.
+const PASAJEROS = ['SIN_CONEXION', 'ERROR_INTERNO', 'LIMITE_DE_USO']
+async function leer(ruta) {
+  try {
+    return await pedir('GET', ruta)
+  } catch (e) {
+    if (!PASAJEROS.includes(e.codigo)) throw e
+    await new Promise((resolver) => setTimeout(resolver, 1000))
+    return pedir('GET', ruta)
+  }
+}
+
 const rutaDe = (id) => `/audiencias/${encodeURIComponent(id)}`
 
 const reales = {
   crearAudiencia: (solicitud) => pedir('POST', '/audiencias', solicitud),
   procesar: (id) => pedir('POST', `${rutaDe(id)}/procesar`),
-  listarAudiencias: () => pedir('GET', '/audiencias'),
-  obtenerAudiencia: (id) => pedir('GET', rutaDe(id)),
-  obtenerHechos: (id) => pedir('GET', `${rutaDe(id)}/hechos`),
-  obtenerDiferencias: (id) => pedir('GET', `${rutaDe(id)}/diferencias`),
-  obtenerTurnos: (id) => pedir('GET', `${rutaDe(id)}/turnos`),
-  obtenerEnfoque: (id) => pedir('GET', `${rutaDe(id)}/enfoque`),
-  preguntar: (id, pregunta) => pedir('POST', `${rutaDe(id)}/preguntas`, { pregunta }),
+  listarAudiencias: () => leer('/audiencias'),
+  obtenerAudiencia: (id) => leer(rutaDe(id)),
+  obtenerHechos: (id) => leer(`${rutaDe(id)}/hechos`),
+  obtenerDiferencias: (id) => leer(`${rutaDe(id)}/diferencias`),
+  obtenerTurnos: (id) => leer(`${rutaDe(id)}/turnos`),
+  obtenerEnfoque: (id) => leer(`${rutaDe(id)}/enfoque`),
+  obtenerResumen: (id) => leer(`${rutaDe(id)}/resumen`),
+  obtenerMomentos: (id) => leer(`${rutaDe(id)}/momentos`),
+  // `historial`: los últimos turnos, [{ pregunta, respuesta }], para entender "¿y quién más?".
+  preguntar: (id, pregunta, historial = [], senal) =>
+    pedir('POST', `${rutaDe(id)}/preguntas`, { pregunta, historial }, { senal }),
+  obtenerNotas: (id) => leer(`${rutaDe(id)}/notas`),
+  crearNota: (id, nota) => pedir('POST', `${rutaDe(id)}/notas`, nota),
+  borrarNota: (id, notaId) =>
+    pedir('POST', `${rutaDe(id)}/notas/${encodeURIComponent(notaId)}/borrar`),
+  // El enlace vence en una hora: se pide en cada descarga.
+  pedirInforme: (id, preparadoPor) =>
+    pedir('POST', `${rutaDe(id)}/informe`, preparadoPor ? { preparado_por: preparadoPor } : {}),
+  // La voz: `hablar` devuelve { audio_base64 } en mp3 y `escuchar` recibe un clip webm de hasta 30 s.
+  hablar: (texto, voz, senal) =>
+    pedir('POST', '/voz/hablar', { texto, voz }, { ms: 10_000, senal }),
+  escuchar: (audioBase64, senal) =>
+    pedir(
+      'POST',
+      '/voz/escuchar',
+      { audio_base64: audioBase64, formato: 'webm' },
+      { ms: 15_000, senal },
+    ),
   subirArchivo: subirAS3,
 }
 
@@ -82,6 +121,14 @@ export const {
   obtenerDiferencias,
   obtenerTurnos,
   obtenerEnfoque,
+  obtenerResumen,
+  obtenerMomentos,
   preguntar,
+  obtenerNotas,
+  crearNota,
+  borrarNota,
+  pedirInforme,
+  hablar,
+  escuchar,
   subirArchivo,
 } = USAR_PRUEBAS ? pruebas : reales

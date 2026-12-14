@@ -1,3 +1,5 @@
+import { aTexto } from './tiempo.js'
+
 export const NOMBRE_APP = 'Audiencia al Minuto'
 export const AVISO_IA = 'Análisis generado con IA. Verifique cada punto contra la fuente.'
 
@@ -28,12 +30,30 @@ export const DETALLE_RESULTADOS = {
   no_aparece: 'El documento no lo menciona.',
 }
 
+export const MOMENTOS = {
+  sin_respuesta_directa: 'Sin respuesta directa',
+  pidio_repetir: 'Pidió repetir',
+}
+
 // Solo si el servidor no entrega las del caso (ruta 10).
 export const PREGUNTAS_SUGERIDAS = [
   '¿Qué hechos relató la persona que declaró?',
   '¿Qué fechas y lugares se mencionan?',
   '¿Qué dicen los documentos sobre lo ocurrido?',
 ]
+
+// Dónde comprobar una cita o lo que dice un documento.
+export function origenDe({ fuente, inicio_seg, documento, pagina }) {
+  if (fuente === 'video') return `Video, ${aTexto(inicio_seg)}`
+  return pagina == null ? documento : `${documento}, pág. ${pagina}`
+}
+
+// Casi todos los hechos empiezan por "La declarante dice que". La lista ya dice según quién, así que
+// ahí se quita. Otros verbos ("reconoce que", "niega que") se quedan porque sí dicen algo más.
+export function sinAtribucion(texto) {
+  const resto = texto.replace(/^(?:El|La) (?:declarante|testigo|perit[oa]) dice que,? /, '')
+  return resto.charAt(0).toUpperCase() + resto.slice(1)
+}
 
 // `hablante_id` puede venir en null: en ese caso no se adivina.
 export function nombreHablante(id, hablantes) {

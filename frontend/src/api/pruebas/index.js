@@ -5,7 +5,9 @@ import muestra from './audiencia.json'
 import diferencias from './diferencias.json'
 import enfoque from './enfoque.json'
 import hechos from './hechos.json'
+import momentos from './momentos.json'
 import respuesta from './respuesta.json'
+import resumen from './resumen.json'
 import turnos from './turnos.json'
 
 const ESPERA_MS = 500
@@ -19,6 +21,8 @@ const audiencias = new Map([
   [muestra.audiencia_id, { ...muestra, video_url: import.meta.env.VITE_VIDEO_PRUEBAS || null }],
 ])
 const procesadasEn = new Map()
+const notas = new Map() // id de la audiencia -> sus notas
+let notasCreadas = 0
 
 function leer(id) {
   const audiencia = audiencias.get(id)
@@ -107,9 +111,41 @@ export const obtenerHechos = (id) => siEstaLista(id, hechos)
 export const obtenerDiferencias = (id) => siEstaLista(id, diferencias)
 export const obtenerTurnos = (id) => siEstaLista(id, turnos)
 export const obtenerEnfoque = (id) => siEstaLista(id, enfoque)
+export const obtenerResumen = (id) => siEstaLista(id, resumen)
+export const obtenerMomentos = (id) => siEstaLista(id, momentos)
+export const obtenerNotas = (id) => siEstaLista(id, { notas: notas.get(id) ?? [] })
 
-// Siempre devuelve la misma respuesta, sin importar la pregunta.
-export async function preguntar(id) {
+export async function crearNota(id, { texto, inicio_seg = null }) {
+  const nota = {
+    nota_id: `n_${++notasCreadas}`,
+    texto,
+    inicio_seg,
+    creada_en: new Date().toISOString(),
+  }
+  await siEstaLista(id)
+  notas.set(id, [...(notas.get(id) ?? []), nota])
+  return nota
+}
+
+export async function borrarNota(id, notaId) {
+  await siEstaLista(id)
+  notas.set(
+    id,
+    notas.get(id).filter((n) => n.nota_id !== notaId),
+  )
+  return { nota_id: notaId }
+}
+
+async function soloConServidor() {
+  await esperar()
+  throw new ErrorApi('SIN_DATOS', 'Esto solo funciona con el servidor conectado.')
+}
+export { soloConServidor as pedirInforme, soloConServidor as hablar, soloConServidor as escuchar }
+
+// Devuelve la misma respuesta a cualquier pregunta, salvo que se le pida anotar algo.
+export async function preguntar(id, pregunta) {
   await esperar(1500)
-  return siEstaLista(id, respuesta)
+  if (!/^anota /i.test(pregunta)) return siEstaLista(id, respuesta)
+  const nota_agregada = await crearNota(id, { texto: pregunta.replace(/^anota (que )?/i, '') })
+  return { tipo: 'nota', respuesta: 'Listo, guardé la nota.', citas: [], nota_agregada }
 }

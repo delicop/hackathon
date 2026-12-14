@@ -1,4 +1,4 @@
-// Qué significa cada marca de la pantalla. La usan la guía y la ayuda de la audiencia.
+// Qué significa cada marca de la audiencia. Se explica solo en la guía, que también es la ayuda.
 import { DETALLE_RESULTADOS, DETALLE_TIPOS, RESULTADOS, TIPOS } from '../utilidades/textos.js'
 
 export function LeyendaVideo() {
@@ -48,7 +48,9 @@ export function LeyendaTipos() {
     <dl className="tabla">
       {Object.entries(TIPOS).map(([tipo, nombre]) => (
         <div key={tipo}>
-          <dt className={`tipo tipo-${tipo}`}>{nombre}</dt>
+          <dt className={`tipo tipo-${tipo}`}>
+            <i className="senal" /> {nombre}
+          </dt>
           <dd>{DETALLE_TIPOS[tipo]}</dd>
         </div>
       ))}

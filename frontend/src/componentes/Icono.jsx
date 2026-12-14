@@ -3,10 +3,12 @@ const TRAZOS = {
   adelantar: 'M20 5v5h-5M20 10a8 8 0 1 0 0 5',
   alerta: 'M12 4l9 16H3zM12 10v4M12 17v.5',
   anterior: 'M6 5v14M19 5v14l-10-7z',
-  ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 16.8v.2',
+  ayuda:
+    'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 16.8v.2',
   buscar: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M16 16l4.5 4.5',
   chat: 'M4 5h16v11H10l-5 4v-4H4z',
   copiar: 'M9 9h11v11H9zM15 9V4H4v11h5',
+  descargar: 'M12 4v11M7 10.5l5 5 5-5M4 16v4h16v-4',
   documento: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   entrar: 'M9 5l7 7-7 7',
   enviar: 'M4 12h15M13 6l6 6-6 6',

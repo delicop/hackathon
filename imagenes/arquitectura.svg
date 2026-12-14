@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" font-family="'Segoe UI', system-ui, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">Arquitectura de Audiencia al Minuto en AWS</title>
-<desc id="d">1. Amplify entrega la página al navegador. 2. La API crea la audiencia y da enlaces temporales. 3. El video y los PDF van directo a S3, y de ahí se reproduce. 4. Al confirmar la subida, empieza la transcripción. 5. Al terminar, se extraen y comprueban los hechos. 6. Cada pregunta se responde solo con citas comprobadas.</desc>
+<desc id="d">1. Amplify entrega la página al navegador. 2. La API crea la audiencia y da enlaces temporales. 3. El video y los PDF van directo a S3. 4. Al confirmar la subida, empieza la transcripción. 5. Al terminar, se extraen y comprueban los hechos. 6. Cada pregunta se responde con citas comprobadas. 7. Por voz, Transcribe escucha y Polly responde.</desc>
 <defs><marker id="p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0b5c49"/></marker></defs>
 <rect width="1600" height="900" fill="#ffffff"/>
 <text x="40" y="52" font-size="29" font-weight="700" fill="#13231d" text-anchor="start">Audiencia al Minuto: arquitectura en AWS</text>
@@ -9,97 +9,110 @@
 <rect x="1338" y="31" width="22" height="22" rx="4" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
 <text x="1369" y="48" font-size="15.5" font-weight="400" fill="#4d5d56" text-anchor="start">Servicio</text>
 <rect x="1448" y="31" width="22" height="22" rx="4" fill="#fff" stroke="#0b5c49" stroke-width="1.6" stroke-dasharray="4 3"/>
-<text x="1479" y="48" font-size="15.5" font-weight="400" fill="#4d5d56" text-anchor="start">Por definir</text>
-<rect x="338" y="78" width="1222" height="652" rx="10" fill="#f4f7f6" stroke="#dbe3df" stroke-width="1.6"/>
-<text x="358" y="106" font-size="15.5" font-weight="600" fill="#4d5d56" text-anchor="start">AWS, región us-east-1</text>
-<rect x="40" y="124" width="222" height="586" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="151.0" y="363.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Navegador</text>
-<text x="151.0" y="385.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Aplicación en React</text>
-<text x="151.0" y="425.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Sube los archivos,</text>
-<text x="151.0" y="445.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">muestra los hechos,</text>
-<text x="151.0" y="465.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">mueve el video y</text>
-<text x="151.0" y="485.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">recibe las preguntas</text>
-<rect x="380" y="124" width="222" height="88" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="491.0" y="164.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amplify Hosting</text>
-<text x="491.0" y="186.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Publica la página</text>
-<rect x="380" y="286" width="222" height="100" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="491.0" y="322.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">API Gateway</text>
-<text x="491.0" y="344.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Puerta de entrada</text>
-<text x="491.0" y="364.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">de la API</text>
-<rect x="692" y="286" width="222" height="100" rx="7" fill="#0d2a23" stroke="#0d2a23" stroke-width="1.6"/>
-<text x="803.0" y="322.5" font-size="18.5" font-weight="700" fill="#fff" text-anchor="middle">Lambda api</text>
-<text x="803.0" y="344.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">Rutas, búsqueda</text>
-<text x="803.0" y="364.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">y respuestas con cita</text>
-<rect x="1000" y="124" width="232" height="88" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="1116.0" y="164.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">DynamoDB</text>
-<text x="1116.0" y="186.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Estado y hechos</text>
-<rect x="1000" y="286" width="232" height="100" rx="7" fill="#fff" stroke="#0b5c49" stroke-width="1.6" stroke-dasharray="7 5"/>
-<text x="1116.0" y="322.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Modelo de lenguaje</text>
-<text x="1116.0" y="344.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Amazon Bedrock o la</text>
-<text x="1116.0" y="364.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">API de Anthropic</text>
-<rect x="1318" y="286" width="222" height="100" rx="7" fill="#0d2a23" stroke="#0d2a23" stroke-width="1.6"/>
-<text x="1429.0" y="322.5" font-size="18.5" font-weight="700" fill="#fff" text-anchor="middle">Lambda procesar</text>
-<text x="1429.0" y="344.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">Extrae los hechos y</text>
-<text x="1429.0" y="364.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">comprueba cada cita</text>
-<rect x="752" y="462" width="162" height="100" rx="7" fill="#0d2a23" stroke="#0d2a23" stroke-width="1.6"/>
-<text x="833.0" y="498.5" font-size="18.5" font-weight="700" fill="#fff" text-anchor="middle">Lambda iniciar</text>
-<text x="833.0" y="520.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">Pide la</text>
-<text x="833.0" y="540.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">transcripción</text>
-<rect x="1000" y="462" width="232" height="100" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="1116.0" y="498.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amazon Transcribe</text>
-<text x="1116.0" y="520.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Pasa la voz a texto con</text>
-<text x="1116.0" y="540.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">el tiempo de cada palabra</text>
-<rect x="1318" y="462" width="164" height="100" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="1400.0" y="498.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">EventBridge</text>
-<text x="1400.0" y="520.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Avisa cuando</text>
-<text x="1400.0" y="540.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">termina</text>
-<rect x="380" y="628" width="1160" height="82" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
-<text x="960.0" y="665.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amazon S3</text>
-<text x="960.0" y="687.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Videos, documentos PDF, transcripciones y texto de los documentos</text>
-<path d="M378 168 L266 168" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
-<circle cx="321" cy="168" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="321" y="174" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">1</text>
-<path d="M264 336 L376 336" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<circle cx="321" cy="336" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="321" y="342" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">2</text>
-<path d="M264 669 L376 669" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<circle cx="321" cy="669" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="321" y="675" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">3</text>
-<path d="M604 336 L688 336" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<path d="M803 284 L803 168 L996 168" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<path d="M1429 284 L1429 168 L1236 168" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
-<path d="M916 336 L996 336" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<circle cx="957" cy="336" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="957" y="342" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">6</text>
-<path d="M1316 336 L1236 336" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<path d="M833 388 L833 458" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
-<circle cx="833" cy="422" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="833" y="428" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">4</text>
-<path d="M916 512 L996 512" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
-<path d="M1234 512 L1314 512" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
-<path d="M1400 460 L1400 390" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
-<circle cx="1400" cy="426" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="1400" y="432" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">5</text>
-<path d="M1116 564 L1116 624" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<path d="M722 388 L722 624" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
-<path d="M1511 388 L1511 624" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<text x="1479" y="48" font-size="15.5" font-weight="400" fill="#4d5d56" text-anchor="start">Fuera de AWS</text>
+<rect x="338" y="172" width="1222" height="562" rx="10" fill="#f4f7f6" stroke="#dbe3df" stroke-width="1.6"/>
+<text x="358" y="199" font-size="15.5" font-weight="600" fill="#4d5d56" text-anchor="start">AWS, región us-east-1</text>
+<rect x="1000" y="76" width="232" height="78" rx="7" fill="#fff" stroke="#0b5c49" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="1116.0" y="111.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Claude Sonnet 5.5</text>
+<text x="1116.0" y="133.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">API de Anthropic</text>
+<rect x="40" y="212" width="222" height="506" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="151.0" y="401.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Navegador</text>
+<text x="151.0" y="423.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Aplicación en React</text>
+<text x="151.0" y="463.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Sube los archivos,</text>
+<text x="151.0" y="483.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">muestra los hechos,</text>
+<text x="151.0" y="503.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">mueve el video,</text>
+<text x="151.0" y="523.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">recibe las preguntas</text>
+<text x="151.0" y="543.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">y reproduce la voz</text>
+<rect x="380" y="212" width="222" height="78" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="491.0" y="247.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amplify Hosting</text>
+<text x="491.0" y="269.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Publica la página</text>
+<rect x="380" y="340" width="222" height="92" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="491.0" y="372.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">API Gateway</text>
+<text x="491.0" y="394.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Puerta de entrada</text>
+<text x="491.0" y="414.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">de la API</text>
+<rect x="692" y="212" width="150" height="78" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="767.0" y="247.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amazon Polly</text>
+<text x="767.0" y="269.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Lee la respuesta</text>
+<rect x="692" y="340" width="222" height="92" rx="7" fill="#0d2a23" stroke="#0d2a23" stroke-width="1.6"/>
+<text x="803.0" y="372.5" font-size="18.5" font-weight="700" fill="#fff" text-anchor="middle">Lambda api</text>
+<text x="803.0" y="394.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">Búsqueda, respuestas</text>
+<text x="803.0" y="414.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">con cita e informe</text>
+<rect x="1000" y="340" width="232" height="92" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="1116.0" y="382.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">DynamoDB</text>
+<text x="1116.0" y="404.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Estado, hechos y notas</text>
+<rect x="1318" y="340" width="222" height="92" rx="7" fill="#0d2a23" stroke="#0d2a23" stroke-width="1.6"/>
+<text x="1429.0" y="372.5" font-size="18.5" font-weight="700" fill="#fff" text-anchor="middle">Lambda procesar</text>
+<text x="1429.0" y="394.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">Extrae los hechos y</text>
+<text x="1429.0" y="414.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">comprueba cada cita</text>
+<rect x="752" y="494" width="162" height="92" rx="7" fill="#0d2a23" stroke="#0d2a23" stroke-width="1.6"/>
+<text x="833.0" y="526.5" font-size="18.5" font-weight="700" fill="#fff" text-anchor="middle">Lambda iniciar</text>
+<text x="833.0" y="548.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">Pide la</text>
+<text x="833.0" y="568.5" font-size="15" font-weight="400" fill="#c5d8d0" text-anchor="middle">transcripción</text>
+<rect x="1000" y="494" width="232" height="92" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="1116.0" y="526.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amazon Transcribe</text>
+<text x="1116.0" y="548.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Pasa la voz a texto con</text>
+<text x="1116.0" y="568.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">el tiempo de cada palabra</text>
+<rect x="1318" y="494" width="164" height="92" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="1400.0" y="526.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">EventBridge</text>
+<text x="1400.0" y="548.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Avisa cuando</text>
+<text x="1400.0" y="568.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">termina</text>
+<rect x="380" y="642" width="1160" height="76" rx="7" fill="#fff" stroke="#8fa39a" stroke-width="1.6"/>
+<text x="960.0" y="676.5" font-size="18.5" font-weight="700" fill="#13231d" text-anchor="middle">Amazon S3</text>
+<text x="960.0" y="698.5" font-size="15" font-weight="400" fill="#4d5d56" text-anchor="middle">Videos, documentos PDF, transcripciones, análisis e informes</text>
+<path d="M378 251 L266 251" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<circle cx="321" cy="251" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="321" y="257" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">1</text>
+<path d="M264 386 L376 386" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<circle cx="321" cy="386" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="321" y="392" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">2</text>
+<path d="M264 680 L376 680" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<circle cx="321" cy="680" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="321" y="686" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">3</text>
+<path d="M604 386 L688 386" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M767 338 L767 294" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<circle cx="767" cy="316" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="767" y="322" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">7</text>
+<path d="M880 338 L880 115 L996 115" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<circle cx="880" cy="251" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="880" y="257" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">6</text>
+<path d="M1429 338 L1429 115 L1236 115" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M916 370 L996 370" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1316 386 L1236 386" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M916 408 L957 408 L957 518 L996 518" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<circle cx="957" cy="463" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="957" y="469" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">7</text>
+<path d="M833 434 L833 490" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<circle cx="833" cy="461" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="833" y="467" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">4</text>
+<path d="M916 556 L996 556" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M1234 540 L1314 540" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M1400 492 L1400 436" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)"/>
+<circle cx="1400" cy="465" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="1400" y="471" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">5</text>
+<path d="M1116 588 L1116 638" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M722 434 L722 638" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1511 434 L1511 638" fill="none" stroke="#0b5c49" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#p)" marker-start="url(#p)"/>
 <circle cx="55" cy="770" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
 <text x="55" y="776" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">1</text>
 <text x="80" y="776" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Amplify entrega la página al navegador.</text>
-<circle cx="55" cy="812" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="55" y="818" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">2</text>
-<text x="80" y="818" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">La API crea la audiencia y da enlaces temporales.</text>
+<circle cx="55" cy="806" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="55" y="812" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">2</text>
+<text x="80" y="812" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">La API crea la audiencia y da enlaces temporales.</text>
+<circle cx="55" cy="842" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="55" y="848" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">3</text>
+<text x="80" y="848" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">El video y los PDF van directo a S3.</text>
 <circle cx="535" cy="770" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="535" y="776" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">3</text>
-<text x="560" y="776" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">El video y los PDF van directo a S3, y de ahí se reproduce.</text>
-<circle cx="535" cy="812" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="535" y="818" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">4</text>
-<text x="560" y="818" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Al confirmar la subida, empieza la transcripción.</text>
+<text x="535" y="776" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">4</text>
+<text x="560" y="776" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Al confirmar la subida, empieza la transcripción.</text>
+<circle cx="535" cy="806" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="535" y="812" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">5</text>
+<text x="560" y="812" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Al terminar, se extraen y comprueban los hechos.</text>
+<circle cx="535" cy="842" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
+<text x="535" y="848" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">6</text>
+<text x="560" y="848" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Cada pregunta se responde con citas comprobadas.</text>
 <circle cx="1055" cy="770" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="1055" y="776" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">5</text>
-<text x="1080" y="776" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Al terminar, se extraen y comprueban los hechos.</text>
-<circle cx="1055" cy="812" r="14.5" fill="#ffdc52" stroke="#0d2a23" stroke-width="1.5"/>
-<text x="1055" y="818" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">6</text>
-<text x="1080" y="818" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Cada pregunta se responde solo con citas comprobadas.</text>
-<text x="40" y="872" font-size="15.5" font-weight="400" fill="#4d5d56" text-anchor="start">Además: Secrets Manager guarda la clave del modelo y CloudWatch, los registros. Los enlaces a S3 vencen en una hora.</text>
+<text x="1055" y="776" font-size="17" font-weight="700" fill="#13231d" text-anchor="middle">7</text>
+<text x="1080" y="776" font-size="16.5" font-weight="400" fill="#13231d" text-anchor="start">Por voz, Transcribe escucha y Polly responde.</text>
+<text x="1080" y="812" font-size="15.5" font-weight="400" fill="#4d5d56" text-anchor="start">Secrets Manager guarda la clave del modelo y</text>
+<text x="1080" y="834" font-size="15.5" font-weight="400" fill="#4d5d56" text-anchor="start">CloudWatch, los registros de las funciones.</text>
 </svg>

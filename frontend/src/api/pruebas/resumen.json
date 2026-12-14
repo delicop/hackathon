@@ -1,0 +1,39 @@
+{
+  "resumen": "La declarante dice que su hermano Nelson denunciaba, como periodista, corrupción administrativa e injusticias sociales [1]. Cuenta que el 14 de abril de 1999 fueron a matarla a su casa [2]. La sentencia recoge que las llamadas llegaban a su casa y a la emisora Radio Sur [3].",
+  "personas": [
+    {
+      "nombre": "Judith Carvajal",
+      "papel": "declarante, hermana de la víctima"
+    },
+    {
+      "nombre": "Nelson Carvajal",
+      "papel": "periodista, víctima del caso"
+    }
+  ],
+  "citas": [
+    {
+      "numero": 1,
+      "fuente": "video",
+      "inicio_seg": 285,
+      "texto": "denunciaba la parte de la corrupción administrativa, las injusticias sociales",
+      "documento": null,
+      "pagina": null
+    },
+    {
+      "numero": 2,
+      "fuente": "video",
+      "inicio_seg": 941,
+      "texto": "fueron a matarme a la misma casa",
+      "documento": null,
+      "pagina": null
+    },
+    {
+      "numero": 3,
+      "fuente": "documento",
+      "inicio_seg": null,
+      "texto": "las llamadas por vía telefónica se acentuaron tanto en su casa, como en la emisora Radio Sur",
+      "documento": "seriec_352_esp.pdf",
+      "pagina": 23
+    }
+  ]
+}

@@ -1,105 +1,69 @@
-import { useEffect, useState } from 'react'
 import Icono from '../componentes/Icono.jsx'
 import { LeyendaResultados, LeyendaTipos, LeyendaVideo } from '../componentes/Leyenda.jsx'
 
-// La clave va en la dirección (#/guia/revisar), así se puede enlazar una sección.
+// Cada sección es una página. La clave va en la dirección (#/guia/revisar) para poder enlazarla.
 const SECCIONES = {
-  antes: { titulo: 'Antes de empezar', Contenido: Antes },
-  subir: { titulo: 'Subir una audiencia', Contenido: ComoSubir },
-  analisis: { titulo: 'Seguir el análisis', Contenido: Analisis },
+  archivos: { titulo: 'Reunir los archivos', Contenido: Archivos },
+  subir: { titulo: 'Subir y esperar', Contenido: ComoSubir },
   revisar: { titulo: 'Revisar la audiencia', Contenido: Revisar },
-  citar: { titulo: 'Citar y verificar', Contenido: Citar },
+  citar: { titulo: 'Citar y descargar', Contenido: Citar },
+  alcance: { titulo: 'Alcance', Contenido: Alcance },
   preguntas: { titulo: 'Preguntas frecuentes', Contenido: Frecuentes },
 }
-
-const irA = (clave) => document.getElementById(`guia-${clave}`)?.scrollIntoView()
+const CLAVES = Object.keys(SECCIONES)
 
 export default function Guia({ seccion }) {
-  const [actual, setActual] = useState(seccion ?? 'antes')
-
-  useEffect(() => {
-    if (seccion) irA(seccion)
-  }, [seccion])
-
-  // El índice marca la sección que está en la parte alta de la ventana.
-  useEffect(() => {
-    const observador = new IntersectionObserver(
-      (entradas) => {
-        const visible = entradas.find((e) => e.isIntersecting)
-        if (visible) setActual(visible.target.id.slice('guia-'.length))
-      },
-      { rootMargin: '-15% 0px -75% 0px' },
-    )
-    for (const s of document.querySelectorAll('.guia section')) observador.observe(s)
-    return () => observador.disconnect()
-  }, [])
+  const actual = CLAVES.includes(seccion) ? seccion : CLAVES[0]
+  const siguiente = CLAVES[CLAVES.indexOf(actual) + 1]
+  const { titulo, Contenido } = SECCIONES[actual]
 
   return (
     <main className="pagina guia">
-      <header className="pagina-titulo">
-        <div>
-          <h1>Guía de uso</h1>
-          <p>De la grabación de la audiencia a una cita verificada.</p>
-        </div>
-      </header>
-      <div className="guia-cuerpo">
-        <nav aria-label="Contenido de la guía">
-          <ol>
-            {Object.entries(SECCIONES).map(([clave, { titulo }]) => (
-              <li key={clave}>
-                <a
-                  href={`#/guia/${clave}`}
-                  aria-current={clave === actual || undefined}
-                  onClick={() => irA(clave)}
-                >
-                  {titulo}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <article>
-          {Object.entries(SECCIONES).map(([clave, { titulo, Contenido }]) => (
-            <section key={clave} id={`guia-${clave}`} aria-labelledby={`titulo-${clave}`}>
-              <h2 id={`titulo-${clave}`}>{titulo}</h2>
-              <Contenido />
-            </section>
+      <nav aria-label="Guía de uso">
+        <ol>
+          {CLAVES.map((clave) => (
+            <li key={clave}>
+              <a href={`#/guia/${clave}`} aria-current={clave === actual ? 'page' : undefined}>
+                {SECCIONES[clave].titulo}
+              </a>
+            </li>
           ))}
-        </article>
-      </div>
+        </ol>
+      </nav>
+      <article>
+        <h1>{titulo}</h1>
+        <Contenido />
+        {siguiente && (
+          <a className="boton" href={`#/guia/${siguiente}`}>
+            {SECCIONES[siguiente].titulo} <Icono nombre="enviar" />
+          </a>
+        )}
+      </article>
     </main>
   )
 }
 
-function Antes() {
+function Archivos() {
   return (
     <>
-      <p>Reúna el material del caso y compruebe que cumpla lo siguiente.</p>
       <dl className="tabla">
         <div>
           <dt>Video</dt>
           <dd>
-            Un solo archivo MP4 o WebM de menos de 2 GB, en el que se oiga con claridad a quien habla.
+            Un solo archivo MP4 o WebM de menos de 2 GB, en el que se oiga bien a quien habla.
           </dd>
         </div>
         <div>
           <dt>Documentos</dt>
           <dd>
-            Uno o varios PDF con texto que se pueda seleccionar. Los PDF que son fotos de un papel no
-            se pueden leer. Sin documentos hay línea de tiempo, pero no hay con qué comparar.
-          </dd>
-        </div>
-        <div>
-          <dt>Inicio del recorte</dt>
-          <dd>
-            Solo si el video es un fragmento de una grabación más larga: el minuto del video original
-            en que empieza el fragmento.
+            Uno o varios PDF con texto que se pueda seleccionar; las fotos de un papel no se pueden
+            leer. Son opcionales, pero sin ellos no hay con qué comparar lo dicho.
           </dd>
         </div>
       </dl>
       <p className="nota">
-        <strong>Material reservado.</strong> Esta es una versión de demostración, sin usuarios ni
-        contraseñas: quien tenga la dirección puede ver las audiencias. Use solo material público.
+        <strong>Use solo material público.</strong> Esta es una versión de demostración, sin
+        usuarios ni contraseñas: quien tenga la dirección puede ver las audiencias.
       </p>
     </>
   )
@@ -110,42 +74,20 @@ function ComoSubir() {
     <>
       <ol className="lista-pasos">
         <li>
-          Abra <a href="#/subir">Subir audiencia</a> y escriba un título que identifique el caso y a
+          En <a href="#/subir">Subir audiencia</a>, escriba un título que identifique el caso y a
           quien declara.
         </li>
         <li>Elija el video y los PDF, o arrástrelos hasta su casilla.</li>
-        <li>Si el video es un recorte, escriba el minuto original en que empieza.</li>
+        <li>Si el video es un recorte, indique en qué minuto de la grabación original empieza.</li>
         <li>
           Pulse <strong>Analizar</strong> y deje la página abierta hasta que termine la subida.
         </li>
       </ol>
-      <p>Mientras se suben los archivos puede cancelar sin perder lo que escribió.</p>
-    </>
-  )
-}
-
-function Analisis() {
-  return (
-    <>
       <p>
-        El análisis tarda varios minutos y avanza en tres pasos. En este punto ya puede cerrar la
-        página: la audiencia queda en <a href="#/audiencias">Audiencias</a> con su estado.
+        Después empieza el análisis: se transcribe el video, se buscan los hechos y se preparan los
+        documentos. Media hora de video tarda unos seis minutos. Ya puede cerrar la página; la
+        audiencia queda en la lista.
       </p>
-      <dl className="tabla">
-        <div>
-          <dt>Transcribir el video</dt>
-          <dd>Pasa a texto lo que se dice y anota el momento de cada intervención.</dd>
-        </div>
-        <div>
-          <dt>Buscar los hechos</dt>
-          <dd>Identifica los hechos, las afirmaciones y las admisiones, con su cita textual.</dd>
-        </div>
-        <div>
-          <dt>Preparar el buscador</dt>
-          <dd>Deja listos la transcripción y los documentos para responder preguntas.</dd>
-        </div>
-      </dl>
-      <p>Si algo falla, la audiencia muestra el motivo y se puede volver a subir.</p>
     </>
   )
 }
@@ -154,42 +96,35 @@ function Revisar() {
   return (
     <>
       <p>
-        El video queda a un lado y el análisis al otro. Todo lo que tiene un minuto se puede pulsar:
-        lleva el video a ese momento.
+        El video queda siempre a la vista y al lado se abre una ventana a la vez. Todo lo que tiene
+        un minuto se puede pulsar: lleva el video a ese momento.
       </p>
-
-      <h3>El video</h3>
-      <p>
-        La barra resume la audiencia completa. Los botones de los extremos pasan al hecho anterior y
-        al siguiente; también puede cambiar la velocidad o ver en pantalla completa.
-      </p>
+      <h2>La barra del video</h2>
       <LeyendaVideo />
-
-      <h3>Línea de tiempo</h3>
+      <h2>Línea de tiempo</h2>
       <p>
-        Los puntos de la audiencia, en orden. Puede buscar una palabra o ver un solo tipo; la barra
-        del video muestra lo mismo que la lista.
+        Cada renglón es un punto de la audiencia. Al pulsarlo se oye y se ve su cita. Si filtra por
+        tipo o busca una palabra, la barra del video muestra lo mismo.
       </p>
       <LeyendaTipos />
-
-      <h3>Diferencias a revisar</h3>
+      <h2>Diferencias a revisar</h2>
       <p>
-        Cada tarjeta pone lo dicho frente a lo que dice el documento, con el nombre del archivo y la
-        página cuando se conoce. Es un aviso para que usted lo revise, no una conclusión.
+        Lo dicho frente a lo que dice el documento. Es un aviso para revisar, no una conclusión.
       </p>
       <LeyendaResultados />
-
-      <h3>Preguntar</h3>
+      <h2>Momentos a revisar</h2>
       <p>
-        Escriba una pregunta concreta o use una de las sugeridas. Las marcas como [1] abren la
-        fuente: el minuto del video, o el fragmento y la página del documento. Si el material no trae
-        la respuesta, el sistema lo dice.
+        Preguntas que quedaron sin respuesta directa o que se pidió repetir. El video empieza en la
+        pregunta.
       </p>
-
-      <h3>Transcripción</h3>
+      <h2>Preguntar</h2>
       <p>
-        El texto completo de lo que se dijo. Sirve para buscar una palabra exacta e ir al momento en
-        que se pronunció.
+        Haga una pregunta concreta, o pida anotar algo: “Anota que debo pedir copia del expediente”.
+        Si el material no trae la respuesta, el sistema lo dice.
+      </p>
+      <p>
+        Con Hablar puede preguntar en voz alta y oír la respuesta. Si empieza a hablar, el sistema
+        se calla y lo escucha; diga “continúa” para oír lo que faltaba. Es mejor usar audífonos.
       </p>
     </>
   )
@@ -198,48 +133,79 @@ function Revisar() {
 function Citar() {
   return (
     <>
-      <p>
-        El botón <Icono nombre="copiar" /> de cada hecho copia la cita textual con quién la dijo, el
-        minuto y el título de la audiencia. En el chat copia la respuesta con todas sus fuentes.
-      </p>
+      <dl className="tabla">
+        <div>
+          <dt>Copiar una cita</dt>
+          <dd>
+            El botón <Icono nombre="copiar" /> copia las palabras textuales, quién las dijo, el
+            minuto y el título de la audiencia.
+          </dd>
+        </div>
+        <div>
+          <dt>Tomar notas</dt>
+          <dd>Se guardan con el minuto en que va el video y salen aparte en el informe.</dd>
+        </div>
+        <div>
+          <dt>Descargar el informe</dt>
+          <dd>Un documento de Word con todo el análisis. Puede indicar quién lo preparó.</dd>
+        </div>
+      </dl>
       <p>
         Antes de llevar una cita a un escrito, oiga ese momento del video o lea la página del
-        documento. El análisis lo genera una inteligencia artificial y puede equivocarse, por ejemplo
-        al transcribir nombres propios.
+        documento. El análisis puede equivocarse, por ejemplo al transcribir nombres propios.
       </p>
+    </>
+  )
+}
+
+function Alcance() {
+  return (
+    <>
+      <p>Es una herramienta de apoyo. No reemplaza el criterio de quien estudia el caso.</p>
+      <h2>Lo que hace</h2>
+      <ul className="lista-pasos">
+        <li>Muestra de dónde sale cada dato para que usted lo compruebe.</li>
+        <li>Presenta lo dicho como declaración de alguien, no como algo probado.</li>
+        <li>Avisa cuando el material no responde la pregunta.</li>
+      </ul>
+      <h2>Lo que no hace</h2>
+      <ul className="lista-pasos">
+        <li>No da veredictos, valoraciones ni consejos legales.</li>
+        <li>No concluye quién tiene la razón ni califica a quien declara.</li>
+        <li>No reemplaza la lectura del expediente.</li>
+      </ul>
     </>
   )
 }
 
 function Frecuentes() {
   return (
-    <>
-      <Pregunta titulo="¿Por qué aparecen dos minutos?" open>
-        El primero es el del video que se subió. El segundo, entre paréntesis, es el de la grabación
-        original, y solo aparece si indicó que el video es un recorte. Al copiar un hecho se usa el
-        original.
+    <div>
+      <Pregunta titulo="¿Por qué aparecen dos minutos?">
+        El primero es el del video que se subió. El segundo es el de la grabación original, y solo
+        aparece si indicó que el video es un recorte. Al copiar un hecho se usa el original.
       </Pregunta>
       <Pregunta titulo="¿Por qué no hay diferencias?">
         Porque no se subieron documentos, o porque el sistema no encontró ninguna. Eso no garantiza
         que no existan.
       </Pregunta>
-      <Pregunta titulo="¿Por qué no responde si alguien es responsable?">
-        El sistema no da veredictos, valoraciones ni consejos legales. Ante una pregunta así, muestra
-        lo que dice el material, con sus citas.
-      </Pregunta>
-      <Pregunta titulo="¿Por qué algunas intervenciones no dicen quién habla?">
-        Cuando no se puede saber con certeza, el nombre se deja vacío en lugar de adivinarlo.
+      <Pregunta titulo="¿Por qué dice “Sin identificar”?">
+        Cuando no se puede saber con certeza quién habla, el sistema no lo adivina.
       </Pregunta>
       <Pregunta titulo="¿Qué hago si el video deja de cargar?">
         El enlace del video dura una hora y se renueva solo. Si aparece un aviso, pulse Reintentar.
       </Pregunta>
-    </>
+      <Pregunta titulo="¿Por qué dice que se llegó al límite de uso?">
+        La demostración tiene un cupo diario de videos, preguntas y voz para todas las personas. Al
+        día siguiente se renueva; mientras tanto puede revisar las audiencias que ya están listas.
+      </Pregunta>
+    </div>
   )
 }
 
-function Pregunta({ titulo, open, children }) {
+function Pregunta({ titulo, children }) {
   return (
-    <details open={open}>
+    <details>
       <summary>{titulo}</summary>
       <p>{children}</p>
     </details>

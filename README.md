@@ -16,15 +16,18 @@ Para abogados litigantes y sus equipos, y para cualquiera que deba citar con pre
 ## Qué hace
 
 1. **Línea de tiempo.** Extrae los hechos, las afirmaciones y las admisiones. Cada uno trae el minuto, quién habla y la cita textual. Al tocarlo, el video salta a ese momento.
-2. **Diferencias a revisar.** Compara lo dicho en la audiencia con los documentos del caso y muestra ambas versiones, con la página. **[PENDIENTE: confirmar que la ruta 6 está publicada; si no, quitar este punto]**
+2. **Diferencias a revisar.** Compara lo dicho en la audiencia con los documentos del caso y muestra ambas versiones, con la página.
 3. **Preguntas.** Responde sobre la audiencia y los documentos, con citas que llevan al minuto o a la página. Si el material no contiene la respuesta, lo dice.
-4. **Transcripción.** Sigue la voz mientras corre el video y permite buscar.
+4. **Conversación por voz.** Las mismas preguntas, habladas: la aplicación escucha, busca y responde en voz alta.
+5. **Resumen y momentos a revisar.** Un resumen del caso con sus fuentes y los momentos en que una pregunta quedó sin respuesta directa o hubo que repetirla.
+6. **Transcripción.** Sigue la voz mientras corre el video y permite buscar.
+7. **Notas e informe.** El abogado anota sobre la audiencia y descarga un informe en Word, con sus notas aparte del análisis.
 
 El sistema señala y cita. No da veredictos, no califica a quien declara y no reemplaza la revisión del abogado.
 
 ## Cómo funciona
 
-![Arquitectura en AWS: el navegador usa Amplify, API Gateway y S3; las funciones Lambda usan Transcribe, EventBridge, DynamoDB y un modelo de lenguaje](imagenes/arquitectura.svg)
+![Arquitectura en AWS: el navegador usa Amplify, API Gateway y S3; las funciones Lambda usan Transcribe, EventBridge, DynamoDB, Polly y, fuera de AWS, el modelo Claude](imagenes/arquitectura.svg)
 
 Los números son los del diagrama:
 
@@ -32,8 +35,9 @@ Los números son los del diagrama:
 2. El navegador pide crear la audiencia y la API le devuelve enlaces temporales de subida.
 3. El video y los PDF van directo a S3, sin pasar por nuestro código.
 4. Al confirmar la subida, una función Lambda le pide la transcripción a Amazon Transcribe, con el tiempo de cada palabra y los hablantes separados.
-5. Cuando Transcribe termina, EventBridge activa la función que extrae los hechos con el modelo de lenguaje y comprueba cada cita. El resultado queda en DynamoDB y S3.
+5. Cuando Transcribe termina, EventBridge activa la función que extrae los hechos con Claude y comprueba cada cita. El resultado queda en DynamoDB y S3.
 6. Cada pregunta se responde con fragmentos del material de esa audiencia y con citas comprobadas.
+7. Si la pregunta es hablada, Transcribe la pasa a texto y Amazon Polly lee la respuesta.
 
 ### Por qué se puede confiar en las citas
 
@@ -48,13 +52,15 @@ Los números son los del diagrama:
 | Amplify Hosting | Publicar la aplicación web |
 | API Gateway | Recibir las solicitudes de la aplicación |
 | Lambda | Ejecutar nuestro código: la API, el inicio de la transcripción y la extracción de hechos |
-| Transcribe | Pasar el audio a texto en español, con tiempos y hablantes |
+| Transcribe | Pasar a texto en español el video, con tiempos y hablantes, y las preguntas habladas |
+| Polly | Leer las respuestas en voz alta |
 | EventBridge | Avisar que la transcripción terminó, sin tener que consultarla |
 | S3 | Guardar videos, documentos, transcripciones y el texto de los PDF |
-| DynamoDB | Guardar el estado de cada audiencia y sus hechos |
+| DynamoDB | Guardar el estado de cada audiencia, sus hechos y las notas |
 | Secrets Manager | Guardar la clave del modelo fuera del código |
 | CloudWatch | Guardar los registros de las funciones durante 7 días |
-| Bedrock | **[PENDIENTE: dejar esta fila si el modelo final corre en Bedrock. Si se usa la API de Anthropic, quitarla y decirlo aquí: no es un servicio de AWS]** |
+
+El modelo de lenguaje es Claude Sonnet 5.5, por la API de Anthropic: no es un servicio de AWS. El código también admite Amazon Bedrock con un parámetro del despliegue (`ModeloProveedor=bedrock`).
 
 Las funciones, la API y la regla de EventBridge están definidas con AWS SAM en [`backend/template.yaml`](backend/template.yaml).
 
@@ -65,9 +71,13 @@ Medidos con una audiencia pública de la Corte Interamericana de Derechos Humano
 | Medida | Valor |
 |---|---|
 | Duración del video | 34 min 22 s |
-| Hechos extraídos | **[PENDIENTE]** |
-| Tiempo de proceso | **[PENDIENTE]** |
-| Costo | **[PENDIENTE]** |
+| Personas que hablan | 6 |
+| Hechos extraídos | 50 |
+| Diferencias a revisar | 1 |
+| Tiempo de proceso | Unos 6 minutos (estimado: transcripción más análisis) |
+| Costo, con 3 documentos | Unos 1,34 USD (estimado: 0,82 de Transcribe y 0,52 del modelo) |
+
+La diferencia: en 00:17:13 la declarante habla del 15 de abril de 1999 y el escrito del Estado, en la página 58, del 16 de abril.
 
 ## Cómo correrlo
 
@@ -105,11 +115,11 @@ Para usar las preguntas hay que elegir un modelo; las opciones están en [`backe
 
 ### En AWS
 
-**[PENDIENTE: Christian confirma estos pasos]**
+Necesita una cuenta de AWS, [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) y una clave de la API de Anthropic.
 
-1. Cree un bucket de S3 que acepte `PUT` y `GET` desde el navegador, una tabla de DynamoDB con claves `pk` y `sk` de texto y, si usa la API de Anthropic, un secreto con la clave.
-2. Desde `backend/`, ejecute `sam build` y `sam deploy --guided`, con los nombres de esos recursos.
-3. Conecte el repositorio a Amplify Hosting y configure `VITE_USAR_PRUEBAS=false` y `VITE_API_URL` con la dirección que entrega SAM.
+1. Cree un bucket de S3 que acepte `PUT` y `GET` desde el navegador, una tabla de DynamoDB con claves `pk` y `sk` de texto y un secreto en Secrets Manager con la clave.
+2. Desde `backend/`, ejecute `sam build` y `sam deploy --guided`. Los parámetros `Bucket`, `Tabla` y `SecretoAnthropic` son los nombres de esos recursos. La dirección de la API sale en `UrlApi`.
+3. Conecte el repositorio a Amplify Hosting y configure `VITE_USAR_PRUEBAS=false` y `VITE_API_URL` con esa dirección.
 
 ## Organización del repositorio
 
@@ -122,7 +132,9 @@ Para usar las preguntas hay que elegir un modelo; las opciones están en [`backe
 
 ## Límites actuales
 
-- Es una demostración sin inicio de sesión: suba solo material público.
+- Es una demostración sin inicio de sesión: suba solo material público. Quien tenga la dirección de una audiencia puede leer y borrar sus notas.
+- Hay un límite diario para todos: 10 videos, 300 preguntas y 600 llamadas de voz.
+- La conversación por voz se probó en Chrome.
 - Acepta video en MP4 o WebM y documentos en PDF con texto, no escaneados.
 - La transcripción y el análisis pueden tener errores. Verifique cada punto contra la fuente.
 

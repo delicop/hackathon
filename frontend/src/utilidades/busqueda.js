@@ -2,6 +2,12 @@
 const simplificar = (texto) =>
   Array.from(texto, (letra) => letra.normalize('NFD')[0].toLowerCase()).join('')
 
+// Para comparar lo que se dijo: sin tildes, mayúsculas ni signos.
+export const soloPalabras = (texto) =>
+  simplificar(texto)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+
 export function coincide(busqueda, ...textos) {
   const buscado = simplificar(busqueda.trim())
   return textos.some((texto) => simplificar(texto).includes(buscado))
