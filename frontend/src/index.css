@@ -1882,7 +1882,7 @@ blockquote {
 
 /* --- Pantallas amplias: video y transcripción | una ventana | chat --- */
 
-@media (min-width: 75rem) {
+@media (min-width: 100rem) {
   .audiencia {
     grid-template-rows: calc(var(--pestanas) + 1px) auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
@@ -1950,9 +1950,9 @@ blockquote {
   }
 }
 
-/* En un portátil, los nombres largos de las ventanas se ven cortos; se siguen leyendo completos
+/* Cuando las tres columnas caben justas, los nombres largos de las ventanas se ven cortos; se siguen leyendo completos
    con lector de pantalla. */
-@media (min-width: 75rem) and (max-width: 105rem) {
+@media (min-width: 100rem) and (max-width: 105rem) {
   .ventanas [role='tab'] i {
     position: absolute;
     width: 1px;
@@ -2007,6 +2007,12 @@ blockquote {
     display: contents;
   }
 
+  /* Aquí se desplaza la página. Si la lista siguiera siendo una caja con desplazamiento propio, se
+     quedaría con el gesto y no se podría deslizar sobre el texto. */
+  .desplazable {
+    overflow: visible;
+  }
+
   .aviso-ia {
     order: 1;
     padding: 1rem 1.5rem;
@@ -2027,14 +2033,16 @@ blockquote {
     max-height: 40dvh;
   }
 
-  /* El video acompaña las listas que lo siguen; para leer o escribir, el espacio es del texto. */
+  /* El video acompaña las listas que lo siguen. Para leer o escribir, el espacio es del texto,
+     salvo mientras suena: así se ve la fuente que se acaba de pulsar. */
   .audiencia:is(
       [data-ventana='linea'],
       [data-ventana='diferencias'],
       [data-ventana='momentos'],
       [data-ventana='transcripcion']
     )
-    .reproductor {
+    .reproductor,
+  .audiencia .reproductor[data-sonando] {
     position: sticky;
     z-index: 3;
     top: calc(var(--pestanas) + 1px);
@@ -2100,6 +2108,12 @@ blockquote {
 
   .cabecera-compacta h1 {
     font-size: 1.05rem;
+  }
+
+  /* Solo queda el ícono: se agranda lo que se puede tocar, sin mover nada. */
+  .cabecera-compacta .enlace {
+    padding: 0.8rem;
+    margin: -0.8rem;
   }
 
   .portada > div,

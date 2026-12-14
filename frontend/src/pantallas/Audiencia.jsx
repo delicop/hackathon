@@ -128,7 +128,9 @@ function Lista({ audiencia, renovar, ventana: pedida }) {
   // nombres se corre hasta el de la ventana abierta.
   useLayoutEffect(() => {
     window.scrollTo(0, Math.min(window.scrollY, arriba.current.offsetTop))
-    document.getElementById(`pestana-${ventana}`).scrollIntoView({ block: 'nearest' })
+    document
+      .getElementById(`pestana-${ventana}`)
+      .scrollIntoView({ block: 'nearest', inline: 'center' })
   }, [ventana])
 
   const diferencias = cargaDiferencias.datos?.diferencias ?? []
@@ -216,9 +218,7 @@ function Lista({ audiencia, renovar, ventana: pedida }) {
     },
     transcripcion: {
       nombre: 'Transcripción',
-      contenido: (
-        <Transcripcion {...comunes} carga={cargaTurnos} visible={seVe('transcripcion')} />
-      ),
+      contenido: <Transcripcion {...comunes} carga={cargaTurnos} visible={seVe('transcripcion')} />,
     },
     notas: {
       nombre: 'Notas',

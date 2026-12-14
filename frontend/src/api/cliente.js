@@ -45,15 +45,31 @@ async function pedir(metodo, ruta, cuerpo, { ms = ESPERA_MAXIMA_MS, senal } = {}
   return datos
 }
 
+// El servidor atiende pocas solicitudes a la vez, entre todas las personas: abrir una audiencia pide
+// siete cosas, y van de a cuatro.
+let libres = 4
+const enEspera = []
+async function porTurnos(tarea) {
+  if (libres > 0) libres--
+  else await new Promise((resolver) => enEspera.push(resolver))
+  try {
+    return await tarea()
+  } finally {
+    if (enEspera.length > 0) enEspera.shift()()
+    else libres++
+  }
+}
+
 // Las lecturas se repiten una vez si el fallo parece pasajero. Lo que escribe o cuesta, nunca.
 const PASAJEROS = ['SIN_CONEXION', 'ERROR_INTERNO', 'LIMITE_DE_USO']
 async function leer(ruta) {
+  const intentar = () => porTurnos(() => pedir('GET', ruta))
   try {
-    return await pedir('GET', ruta)
+    return await intentar()
   } catch (e) {
     if (!PASAJEROS.includes(e.codigo)) throw e
     await new Promise((resolver) => setTimeout(resolver, 1000))
-    return pedir('GET', ruta)
+    return intentar()
   }
 }
 

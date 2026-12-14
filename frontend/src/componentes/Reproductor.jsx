@@ -94,7 +94,7 @@ export default function Reproductor(props) {
   }
 
   return (
-    <div className="reproductor" ref={caja}>
+    <div className="reproductor" ref={caja} data-sonando={sonando || undefined}>
       <div className="reproductor-imagen">
         {url ? (
           <video
