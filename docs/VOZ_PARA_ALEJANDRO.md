@@ -1,5 +1,11 @@
 # Voz, memoria y ficha del caso: guía para el React
 
+> **Empieza por [`ESTADO.md`](ESTADO.md):** dice qué hacer primero y qué se puede dejar por fuera.
+>
+> **Dos cosas posteriores a esta guía:**
+> - El chat ya devuelve `tipo` (ruta 7). Una respuesta `charla` llega sin citas y es correcta.
+> - La pantalla de prueba transcribe en vivo mientras la persona habla (ruta 17), y por eso responde más rápido. El código está en `frontend-prueba/voz_stream.js` y `frontend-prueba/app.js`, pero **no está pasado a React**. Lo de esta guía funciona sin eso, solo que la voz es más lenta.
+
 Todo está probado en `frontend-prueba/app.js` (JS simple). Aquí va la versión para tu código: `api/cliente.js`, `componentes/Chat.jsx` y un hook nuevo. Rutas en `CONTRATO_API.md` (7 con `historial`, 11, 12, 13).
 
 ## 1. `api/cliente.js`: rutas nuevas

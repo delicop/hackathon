@@ -1,5 +1,7 @@
 # Guion del video (menos de 5 minutos)
 
+> Borrador inicial. El guion definitivo lo lleva Christian aparte; los minutos y cifras buenos están en [`ESTADO.md`](ESTADO.md).
+
 Graben con la audiencia ya procesada. No procesen un video en vivo: tarda unos 6 minutos.
 
 | Tiempo | Qué se ve | Qué se dice |
