@@ -140,5 +140,5 @@ Necesita una cuenta de AWS, [AWS SAM](https://docs.aws.amazon.com/serverless-app
 
 ## Integrantes
 
-- **[PENDIENTE: nombre completo]** (Christian): backend
-- **[PENDIENTE: nombre completo]** (Alejandro): frontend
+- Christian Peña Murillo: backend
+- Cristian Alejandro Gómez: frontend
