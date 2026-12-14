@@ -51,7 +51,8 @@ VITE_API_URL=<dirección de la API>
 | `#/subir` | Subir el video y los PDF |
 | `#/audiencias/{id}/{ventana}` | La audiencia: el video fijo y una ventana a la vez |
 
-Las ventanas son `resumen`, `linea`, `diferencias`, `momentos`, `preguntar`, `transcripcion` y `notas`.
+Las ventanas son `linea`, `resumen`, `diferencias`, `momentos`, `preguntar`, `transcripcion` y `notas`.
+Desde 1600 píxeles de ancho, la transcripción y el chat quedan fijos en sus propias columnas.
 Todas quedan montadas, para no perder el chat ni la búsqueda al cambiar. El informe se descarga desde la
 cabecera.
 
