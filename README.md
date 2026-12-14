@@ -3,7 +3,7 @@
 Convierte el video de una audiencia judicial en una línea de tiempo de hechos. Cada punto lleva al momento exacto del video en que se dijo.
 
 - **Demo:** https://main.d2lzb7zgtuqchh.amplifyapp.com
-- **Video (menos de 5 minutos):** **[PENDIENTE: enlace]**
+- **Video:** entregado en el formulario del hackathon.
 
 ## El problema
 
